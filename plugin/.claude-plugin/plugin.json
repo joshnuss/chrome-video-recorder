@@ -1,0 +1,10 @@
+{
+  "name": "chrome-video-recorder",
+  "version": "0.1.0",
+  "description": "Render HTML/CSS animations and web pages into videos with chrome-video-recorder, and write pages designed to be rendered.",
+  "author": { "name": "Joshua Nussbaum", "url": "https://github.com/joshnuss" },
+  "homepage": "https://github.com/joshnuss/chrome-video-recorder",
+  "repository": "https://github.com/joshnuss/chrome-video-recorder",
+  "license": "MIT",
+  "keywords": ["video", "animation", "css", "render", "chrome"]
+}

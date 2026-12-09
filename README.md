@@ -117,6 +117,26 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
   scroll-driven animations, and animations created later are not synchronized.
 - No audio is recorded.
 
+## Agent plugin
+
+The `plugin/` folder teaches coding agents to render videos with this CLI and to write HTML/CSS pages made for rendering. It works in Claude Code, Codex, and Amp.
+
+Claude Code:
+
+```sh
+claude plugin marketplace add joshnuss/chrome-video-recorder
+claude plugin install chrome-video-recorder@chrome-video-recorder
+```
+
+Codex: run `codex plugin marketplace add joshnuss/chrome-video-recorder`, then install Chrome Video Recorder from the Plugins directory.
+
+Amp: copy the folder into your plugins directory, then reload configuration.
+
+```sh
+git clone --depth 1 https://github.com/joshnuss/chrome-video-recorder /tmp/chrome-video-recorder
+cp -R /tmp/chrome-video-recorder/plugin ~/.config/amp/plugins/chrome-video-recorder
+```
+
 ## Development Usage
 
 Link to local binary

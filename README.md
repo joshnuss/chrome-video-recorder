@@ -115,8 +115,11 @@ gh clone joshnuss/chrome-video-recorder
 cd chrome-video-recorder
 pnpm install
 pnpm run build
+cd packages/cli
 npm link
 ```
+
+The CLI lives in `packages/cli`. Run `pnpm test` or `pnpm dev` from the repository root.
 
 ## License
 

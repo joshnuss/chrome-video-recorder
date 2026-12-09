@@ -106,6 +106,8 @@ test('JSON progress formats validation failures and leaves dry-run stdout as JSO
 
 test('resolution presets resolve case-insensitively via --resolution and -r', () => {
   const expected = {
+    '360p': [640, 360],
+    '480p': [854, 480],
     '720p': [1280, 720],
     '1080p': [1920, 1080],
     '1440p': [2560, 1440],

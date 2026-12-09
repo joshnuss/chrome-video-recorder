@@ -79,6 +79,8 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 | Preset | Dimensions | Description |
 | --- | --- | --- |
+| `360p` | 640 × 360 | Low (16:9) |
+| `480p` | 854 × 480 | SD (16:9) |
 | `720p` | 1280 × 720 | HD (16:9) |
 | `1080p` | 1920 × 1080 | Full HD (16:9) |
 | `1440p` | 2560 × 1440 | QHD (16:9) |

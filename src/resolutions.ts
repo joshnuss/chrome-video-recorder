@@ -5,6 +5,8 @@ export interface ResolutionPreset {
 }
 
 export const RESOLUTIONS = {
+  '360p': { width: 640, height: 360, description: 'Low (16:9)' },
+  '480p': { width: 854, height: 480, description: 'SD (16:9)' },
   '720p': { width: 1280, height: 720, description: 'HD (16:9)' },
   '1080p': { width: 1920, height: 1080, description: 'Full HD (16:9)' },
   '1440p': { width: 2560, height: 1440, description: 'QHD (16:9)' },

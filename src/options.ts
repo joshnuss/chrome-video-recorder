@@ -1,6 +1,10 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
+import { resolveResolution } from './resolutions.js';
 import { resolveSource } from './source.js';
+
+const DEFAULT_WIDTH = 1280;
+const DEFAULT_HEIGHT = 720;
 
 export interface RenderOptions {
   width: number;
@@ -34,8 +38,9 @@ export function parseOptions(args: string[]): Command {
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
       url: { type: 'string', short: 'u' },
-      width: { type: 'string', default: '1280' },
-      height: { type: 'string', default: '720' },
+      resolution: { type: 'string', short: 'r' },
+      width: { type: 'string' },
+      height: { type: 'string' },
       duration: { type: 'string', short: 'd', default: '10' },
       fps: { type: 'string', default: '120' },
       output: { type: 'string', short: 'o', default: 'videos' },
@@ -50,8 +55,17 @@ export function parseOptions(args: string[]): Command {
   if (values.version) return { kind: 'version' };
   if (positionals.length > 1) throw new Error('Expected at most one source URL or HTML file.');
   if (values.url !== undefined && positionals.length) throw new Error('Use --url or a positional source, not both.');
-  const width = positive('width', values.width, true);
-  const height = positive('height', values.height, true);
+  let width: number;
+  let height: number;
+  if (values.resolution !== undefined) {
+    if (values.width !== undefined || values.height !== undefined) {
+      throw new Error('Use --resolution or --width/--height, not both.');
+    }
+    ({ width, height } = resolveResolution(values.resolution));
+  } else {
+    width = values.width !== undefined ? positive('width', values.width, true) : DEFAULT_WIDTH;
+    height = values.height !== undefined ? positive('height', values.height, true) : DEFAULT_HEIGHT;
+  }
   const fps = positive('fps', values.fps, true);
   const duration = positive('duration', values.duration);
   const frames = Math.max(1, Math.round(duration * fps));

@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync, openSync, closeSync, readFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { RESOLUTIONS, RESOLUTION_NAMES, resolveResolution } from '../dist/resolutions.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = (args, cwd) => {
@@ -30,6 +31,10 @@ test('help and version run without launching the renderer', async () => {
   const help = await run(['--help']);
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage: chrome-video-recorder/);
+  assert.match(help.stdout, /-r, --resolution <name>/);
+  for (const name of RESOLUTION_NAMES) {
+    assert.match(help.stdout, new RegExp(`\\b${name}\\b`));
+  }
   assert.equal(help.stderr, '');
   assert.equal((await run(['--version'])).stdout.trim(), '0.1.0');
 });
@@ -97,4 +102,70 @@ test('JSON progress formats validation failures and leaves dry-run stdout as JSO
   assert.equal(plan.status, 0);
   assert.equal(plan.stderr, '');
   assert.equal(JSON.parse(plan.stdout).frames, 1200);
+});
+
+test('resolution presets resolve case-insensitively via --resolution and -r', () => {
+  const expected = {
+    '360p': [640, 360],
+    '480p': [854, 480],
+    '720p': [1280, 720],
+    '1080p': [1920, 1080],
+    '1440p': [2560, 1440],
+    '4k': [3840, 2160],
+    '5k': [5120, 2880],
+    '8k': [7680, 4320],
+    'instagram': [1080, 1080],
+    'instagram-portrait': [1080, 1350],
+    'instagram-story': [1080, 1920],
+    'tiktok': [1080, 1920],
+    'youtube': [1920, 1080],
+    'youtube-shorts': [1080, 1920],
+  };
+  assert.deepEqual(RESOLUTION_NAMES, Object.keys(expected));
+  for (const [name, [width, height]] of Object.entries(expected)) {
+    assert.equal(RESOLUTIONS[name].width, width);
+    assert.equal(RESOLUTIONS[name].height, height);
+    const resolved = resolveResolution(` ${name.toUpperCase()} `);
+    assert.equal(resolved.width, width);
+    assert.equal(resolved.height, height);
+  }
+
+  const longFlag = run(['--url', 'https://example.com', '--resolution', '4K', '--dry-run']);
+  assert.equal(longFlag.status, 0, longFlag.stderr);
+  assert.equal(JSON.parse(longFlag.stdout).width, 3840);
+  assert.equal(JSON.parse(longFlag.stdout).height, 2160);
+
+  const shortFlag = run(['https://example.com', '-r', 'instagram-portrait', '--dry-run']);
+  assert.equal(shortFlag.status, 0, shortFlag.stderr);
+  assert.equal(JSON.parse(shortFlag.stdout).width, 1080);
+  assert.equal(JSON.parse(shortFlag.stdout).height, 1350);
+
+  const singleDimension = run(['https://example.com', '--width', '1600', '--dry-run']);
+  assert.equal(singleDimension.status, 0, singleDimension.stderr);
+  assert.equal(JSON.parse(singleDimension.stdout).width, 1600);
+  assert.equal(JSON.parse(singleDimension.stdout).height, 720);
+});
+
+test('unknown resolutions and --resolution with explicit dimensions fail clearly', () => {
+  for (const args of [
+    ['https://example.com', '--resolution', 'unknown', '--dry-run'],
+    ['https://example.com', '--resolution', '', '--dry-run'],
+    ['https://example.com', '--resolution', 'toString', '--dry-run'],
+    ['https://example.com', '--resolution', '1080p', '--width', '1280', '--dry-run'],
+    ['https://example.com', '--resolution', '1080p', '--height', '720', '--dry-run'],
+    ['https://example.com', '-r', 'instagram', '--width', '1080', '--height', '1080', '--dry-run'],
+  ]) {
+    const result = run(args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stderr, /^chrome-video-recorder:/);
+    assert.equal(result.stdout, '');
+  }
+
+  const unknown = run(['https://example.com', '--resolution', '99k', '--dry-run']);
+  assert.match(unknown.stderr, /Unknown resolution "99k"/);
+  assert.match(unknown.stderr, /1080p/);
+  assert.match(unknown.stderr, /instagram-story/);
+
+  const conflict = run(['https://example.com', '--resolution', '4k', '--width', '3840', '--dry-run']);
+  assert.match(conflict.stderr, /not both/);
 });

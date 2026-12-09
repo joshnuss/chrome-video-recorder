@@ -35,6 +35,17 @@ Render a video for any URL:
 ```sh
 chrome-video-recorder \
   --url http://localhost:5173/demo.html \
+  --resolution 4k \
+  --duration 10 \
+  --fps 120 \
+  --output example.webm
+```
+
+Or specify custom dimensions directly with `--width` and `--height`:
+
+```sh
+chrome-video-recorder \
+  --url http://localhost:5173/demo.html \
   --width 3840 \
   --height 2160 \
   --duration 10 \
@@ -44,22 +55,44 @@ chrome-video-recorder \
 
 ## Options
 
-| Option           | Default    | Description                                                        |
-| ---              | ---        | ---                                                                |
-| `-u, --url`      | Required*  | Page to render                                                     |
-| `--width`        | `1280`     | Viewport and video width in pixels                                 |
-| `--height`       | `720`      | Viewport and video height in pixels                                |
-| `-d, --duration` | `10`       | Video duration in seconds                                          |
-| `--fps`          | `120`      | Frames per second                                                  |
-| `-o, --output`   | `./videos` | Output directory or path; For directories, filenames are generated |
-| `--headed`       | Off        | Show Chrome                                                        |
-| `--keep-frames`  | Off        | Retain PNG frames                                                  |
+| Option | Default | Description |
+| --- | --- | --- |
+| `-u, --url` | Required* | Page to render |
+| `-r, --resolution` | | Resolution preset (see below); cannot be combined with `--width` or `--height` |
+| `--width` | `1280` | Viewport and video width in pixels |
+| `--height` | `720` | Viewport and video height in pixels |
+| `-d, --duration` | `10` | Video duration in seconds |
+| `--fps` | `120` | Frames per second |
+| `-o, --output` | `./videos` | Output directory or path; For directories, filenames are generated |
+| `--headed` | Off | Show Chrome |
+| `--keep-frames` | Off | Retain PNG frames |
 | `--json-progress` | Off | Write JSON events to stderr |
-| `--dry-run`      | Off        | Print settings without rendering                                   |
-| `-h, --help`     |            | Show usage                                                         |
-| `-v, --version`  |            | Show version                                                       |
+| `--dry-run` | Off | Print settings without rendering |
+| `-h, --help` | | Show usage |
+| `-v, --version` | | Show version |
 
-*Omit `--url` when using a positional source. For 4K, use `--width 3840 --height 2160`.
+*Omit `--url` when using a positional source.
+
+### Resolution Presets
+
+Pass any preset name (case-insensitive) to `-r` or `--resolution`:
+
+| Preset | Dimensions | Description |
+| --- | --- | --- |
+| `360p` | 640 × 360 | Low (16:9) |
+| `480p` | 854 × 480 | SD (16:9) |
+| `720p` | 1280 × 720 | HD (16:9) |
+| `1080p` | 1920 × 1080 | Full HD (16:9) |
+| `1440p` | 2560 × 1440 | QHD (16:9) |
+| `4k` | 3840 × 2160 | UHD 4K (16:9) |
+| `5k` | 5120 × 2880 | 5K (16:9) |
+| `8k` | 7680 × 4320 | UHD 8K (16:9) |
+| `instagram` | 1080 × 1080 | Instagram square (1:1) |
+| `instagram-portrait` | 1080 × 1350 | Instagram portrait (4:5) |
+| `instagram-story` | 1080 × 1920 | Instagram Story / Reel (9:16) |
+| `tiktok` | 1080 × 1920 | TikTok (9:16) |
+| `youtube` | 1920 × 1080 | YouTube (16:9) |
+| `youtube-shorts` | 1080 × 1920 | YouTube Shorts (9:16) |
 
 ## How it works
 

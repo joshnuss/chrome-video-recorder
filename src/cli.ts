@@ -2,7 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { parseOptions } from './options.js';
 import { createLogger } from './progress.js';
+import { RESOLUTIONS } from './resolutions.js';
 import { installSignalHandlers, RenderCancelled } from './signals.js';
+
+const resolutionLines = Object.entries(RESOLUTIONS)
+  .map(([name, { width, height, description }]) =>
+    `  ${name.padEnd(20)} ${`${width}x${height}`.padEnd(11)} ${description}`)
+  .join('\n');
 
 const help = `Usage: chrome-video-recorder --url <URL> [options]
        chrome-video-recorder <URL | HTML_FILE> [options]
@@ -12,21 +18,26 @@ A source is required. To try the development demo, run npm run dev and pass
 --url http://127.0.0.1:5173/demo.html.
 
 Options:
-  -u, --url <URL>        HTTP(S) page to render
-  --width <pixels>       Viewport/video width (default: 1280)
-  --height <pixels>      Viewport/video height (default: 720)
-  -d, --duration <sec>   Video duration, not render time (default: 10)
-  --fps <number>         Samples/output frames per second (default: 120)
-  -o, --output <dir>     Output directory (default: ./videos)
-  --headed              Show Chrome while rendering
-  --keep-frames         Keep the individual PNG screenshots
-  --json-progress       Write newline-delimited JSON events to stderr
-  --dry-run             Print the render plan as JSON without launching Chrome
-  -h, --help            Show this help
-  -v, --version         Show version
+  -u, --url <URL>          HTTP(S) page to render
+  -r, --resolution <name>  Resolution preset (case-insensitive; cannot combine with --width/--height)
+  --width <pixels>         Viewport/video width (default: 1280)
+  --height <pixels>        Viewport/video height (default: 720)
+  -d, --duration <sec>     Video duration, not render time (default: 10)
+  --fps <number>           Samples/output frames per second (default: 120)
+  -o, --output <dir>       Output directory (default: ./videos)
+  --headed                 Show Chrome while rendering
+  --keep-frames            Keep the individual PNG screenshots
+  --json-progress          Write newline-delimited JSON events to stderr
+  --dry-run                Print the render plan as JSON without launching Chrome
+  -h, --help               Show this help
+  -v, --version            Show version
+
+Resolutions:
+${resolutionLines}
 
 Examples:
-  chrome-video-recorder --url http://localhost:5173 --width 1920 --height 1080 --fps 120 --duration 10
+  chrome-video-recorder --url http://localhost:5173 --resolution 1080p --fps 120 --duration 10
+  chrome-video-recorder --url http://localhost:5173 -r instagram
   chrome-video-recorder ./scene.html -o ./renders --keep-frames
   chrome-video-recorder http://localhost:5173 --width 1080 --height 1920
 

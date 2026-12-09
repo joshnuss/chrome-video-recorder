@@ -39,8 +39,6 @@ Then install the CLI:
 npm install chrome-video-recorder
 ```
 
-If Chrome or FFmpeg is missing, the render stops before capturing any frames and says what to install.
-
 ## Usage
 
 Render a video for any URL:

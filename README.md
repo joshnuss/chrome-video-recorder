@@ -85,6 +85,8 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 | `1080p` | 1920 × 1080 | Full HD (16:9) |
 | `1440p` | 2560 × 1440 | QHD (16:9) |
 | `4k` | 3840 × 2160 | UHD 4K (16:9) |
+| `5k` | 5120 × 2880 | 5K (16:9) |
+| `8k` | 7680 × 4320 | UHD 8K (16:9) |
 | `instagram` | 1080 × 1080 | Instagram square (1:1) |
 | `instagram-portrait` | 1080 × 1350 | Instagram portrait (4:5) |
 | `instagram-story` | 1080 × 1920 | Instagram Story / Reel (9:16) |

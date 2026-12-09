@@ -112,6 +112,8 @@ test('resolution presets resolve case-insensitively via --resolution and -r', ()
     '1080p': [1920, 1080],
     '1440p': [2560, 1440],
     '4k': [3840, 2160],
+    '5k': [5120, 2880],
+    '8k': [7680, 4320],
     'instagram': [1080, 1080],
     'instagram-portrait': [1080, 1350],
     'instagram-story': [1080, 1920],
@@ -159,8 +161,8 @@ test('unknown resolutions and --resolution with explicit dimensions fail clearly
     assert.equal(result.stdout, '');
   }
 
-  const unknown = run(['https://example.com', '--resolution', '8k', '--dry-run']);
-  assert.match(unknown.stderr, /Unknown resolution "8k"/);
+  const unknown = run(['https://example.com', '--resolution', '99k', '--dry-run']);
+  assert.match(unknown.stderr, /Unknown resolution "99k"/);
   assert.match(unknown.stderr, /1080p/);
   assert.match(unknown.stderr, /instagram-story/);
 

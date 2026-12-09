@@ -11,6 +11,8 @@ export const RESOLUTIONS = {
   '1080p': { width: 1920, height: 1080, description: 'Full HD (16:9)' },
   '1440p': { width: 2560, height: 1440, description: 'QHD (16:9)' },
   '4k': { width: 3840, height: 2160, description: 'UHD 4K (16:9)' },
+  '5k': { width: 5120, height: 2880, description: '5K (16:9)' },
+  '8k': { width: 7680, height: 4320, description: 'UHD 8K (16:9)' },
   'instagram': { width: 1080, height: 1080, description: 'Instagram square (1:1)' },
   'instagram-portrait': { width: 1080, height: 1350, description: 'Instagram portrait (4:5)' },
   'instagram-story': { width: 1080, height: 1920, description: 'Instagram Story / Reel (9:16)' },

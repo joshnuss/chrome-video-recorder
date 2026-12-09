@@ -1,4 +1,4 @@
-import { chromium, type JSHandle, type Page } from 'playwright';
+import { chromium, type Browser, type JSHandle, type Page } from 'playwright';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -54,9 +54,30 @@ export async function render(options: RenderOptions, log: Logger = createLogger(
   return output;
 }
 
+const ffmpegInstall = 'Install it with `brew install ffmpeg` (macOS), `winget install Gyan.FFmpeg` (Windows), '
+  + 'or `sudo apt install ffmpeg` (Debian/Ubuntu), and make sure ffmpeg is on PATH.';
+
+// Fail before capturing any frames: a missing encoder would otherwise surface only after rendering.
 function checkDependencies(): void {
-  if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0) {
-    throw new Error('Install system FFmpeg with libvpx-vp9 and make sure ffmpeg is on PATH.');
+  const encoders = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+  if (encoders.error || encoders.status !== 0) throw new Error(`FFmpeg is required. ${ffmpegInstall}`);
+  if (!/\blibvpx-vp9\b/.test(encoders.stdout)) {
+    throw new Error(`This FFmpeg cannot encode VP9 (libvpx-vp9 is missing). ${ffmpegInstall}`);
+  }
+}
+
+async function launchChrome(headed: boolean): Promise<Browser> {
+  try {
+    return await chromium.launch({
+      channel: 'chrome', headless: !headed,
+      handleSIGINT: false, handleSIGTERM: false,
+    });
+  } catch (error) {
+    // Playwright suggests `npx playwright install chrome`; point users to the normal Chrome download instead.
+    if (error instanceof Error && /distribution 'chrome' is not found/.test(error.message)) {
+      throw new Error('Google Chrome is required. Install it from https://www.google.com/chrome/ and try again.');
+    }
+    throw error;
   }
 }
 
@@ -74,10 +95,7 @@ async function captureWithChrome(
   options: RenderOptions, framesDirectory: string, log: Logger, signal?: AbortSignal,
 ): Promise<CaptureResult> {
   signal?.throwIfAborted();
-  const browser = await chromium.launch({
-    channel: 'chrome', headless: !options.headed,
-    handleSIGINT: false, handleSIGTERM: false,
-  });
+  const browser = await launchChrome(options.headed);
   let closing: Promise<void> | undefined;
   const closeBrowser = () => closing ??= browser.close();
   const abort = () => { void closeBrowser().catch(() => {}); };

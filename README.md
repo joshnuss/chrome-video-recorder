@@ -22,7 +22,18 @@ It seeks animations to exact timestamps and captures every frame, so a 10-second
 
 ## Setup
 
-Requires Node.js 20.19–20.x or 22.12+, Google Chrome, and FFmpeg with `libvpx-vp9`.
+Requires Node.js 20.19–20.x or 22.12+ and two programs on your computer:
+
+- **Google Chrome**, from [google.com/chrome](https://www.google.com/chrome/).
+- **FFmpeg** with VP9 support (`libvpx-vp9`). The standard builds below include it.
+
+| System | Install FFmpeg |
+| --- | --- |
+| macOS | `brew install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg` |
+| Debian/Ubuntu | `sudo apt install ffmpeg` |
+
+Then install the CLI:
 
 ```sh
 npm install chrome-video-recorder

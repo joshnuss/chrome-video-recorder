@@ -22,12 +22,17 @@
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
-    "chrome-video-recorder": "workspace:*",
+    "chrome-video-recorder": "workspace:^",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "^22.20.5",
     "typescript": "^5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joshnuss/chrome-video-recorder.git",
+    "directory": "packages/mcp-server"
   }
 }

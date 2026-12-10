@@ -31,6 +31,8 @@ interface Job {
   output?: string;
   error?: string;
   warnings: string[];
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 interface ToolResult {
@@ -146,7 +148,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
       </main>
     );
   }
-  if (job?.phase === 'completed') return <Completed app={app} job={job} onEdit={() => setEditing(true)} />;
+  if (job?.phase === 'completed') return <Completed app={app} job={job} args={args} onEdit={() => setEditing(true)} />;
   return <Progress app={app} args={args} job={job} />;
 }
 
@@ -192,7 +194,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   );
 }
 
-function Completed({ app, job, onEdit }: { app: App; job: Job; onEdit: () => void }) {
+function Completed({ app, job, args, onEdit }: { app: App; job: Job; args: RenderArgs; onEdit: () => void }) {
   const [preview, setPreview] = useState<{ poster?: string; video?: string }>();
   const [note, setNote] = useState<string>();
   useEffect(() => {
@@ -216,6 +218,7 @@ function Completed({ app, job, onEdit }: { app: App; job: Job; onEdit: () => voi
           : preview?.poster ? <img src={preview.poster} alt="First look at the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
       </div>
       <h2>{name}</h2>
+      <p className="muted small">{details(job, args)}</p>
       <p className="muted small path" title={job.output}>{job.output && shortenPath(job.output)}</p>
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
@@ -248,8 +251,9 @@ const resolutionNames = Object.keys(RESOLUTIONS) as ResolutionName[];
 function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSubmit: (args: RenderArgs) => void; onCancel: () => void }) {
   const [source, setSource] = useState(initial.source ?? '');
   const [resolution, setResolution] = useState<string>(initial.resolution ?? (initial.width || initial.height ? 'custom' : '720p'));
-  const [width, setWidth] = useState(initial.width ?? 1280);
-  const [height, setHeight] = useState(initial.height ?? 720);
+  const preset = initial.resolution ? RESOLUTIONS[initial.resolution] : undefined;
+  const [width, setWidth] = useState(initial.width ?? preset?.width ?? 1280);
+  const [height, setHeight] = useState(initial.height ?? preset?.height ?? 720);
   const [duration, setDuration] = useState(initial.duration ?? 10);
   const [fps, setFps] = useState(initial.fps ?? 60);
   const [format, setFormat] = useState(initial.format ?? (initial.filename?.toLowerCase().endsWith('.mp4') ? 'mp4' : 'webm'));
@@ -309,6 +313,15 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
       </div>
     </form>
   );
+}
+
+/** The settings a finished video was rendered with, such as "360p · 640×360 · 30 fps · 5s · MP4 · Rendered in 14s". */
+function details(job: Job, args: RenderArgs): string {
+  const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
+  const size = `${args.width ?? preset?.width ?? 1280}×${args.height ?? preset?.height ?? 720}`;
+  const format = job.output?.split('.').pop()?.toUpperCase();
+  const took = job.startedAt && job.finishedAt ? `Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}` : undefined;
+  return [args.resolution, size, `${args.fps ?? 60} fps`, `${args.duration ?? 10}s`, format, took].filter(Boolean).join(' · ');
 }
 
 /** Shortens a long path: a long folder becomes its last folder, and a long file name loses its middle. */

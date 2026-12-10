@@ -11,7 +11,7 @@ const authoringGuide = readFileSync(new URL('./author-video.md', import.meta.url
 const INITIAL_WAIT_SECONDS = 20;
 const MAX_WAIT_SECONDS = 60;
 
-const instructions = `Renders web pages and HTML/CSS animations into WebM videos in the user's own Google Chrome.
+const instructions = `Renders web pages and HTML/CSS animations into WebM or MP4 videos in the user's own Google Chrome.
 Call render_video with a URL, an HTML file path, or a complete HTML document in "html". Renders are slower than real time: when render_video returns status "running", call get_render with the jobId and waitSeconds ${MAX_WAIT_SECONDS} until it finishes, and tell the user the progress.
 Only CSS animations and Web Animations that exist once the page loads are captured; JavaScript timers, canvas, and video are frozen. Get the create_video prompt for the full guide to writing pages for rendering.`;
 
@@ -66,7 +66,7 @@ export function createServer(): McpServer {
 
   server.registerTool('render_video', {
     title: 'Render video',
-    description: `Render a web page or HTML/CSS animation into a WebM video. Pass exactly one of source (an http(s) URL or an HTML file path) or html (a complete HTML document). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
+    description: `Render a web page or HTML/CSS animation into a WebM or MP4 video. Pass exactly one of source (an http(s) URL or an HTML file path) or html (a complete HTML document). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
     inputSchema: z.object({
       source: z.string().optional().describe('http(s) URL or path to an HTML file'),
       html: z.string().optional().describe('A complete HTML document to render'),
@@ -76,11 +76,17 @@ export function createServer(): McpServer {
       duration: z.number().positive().default(10).describe('Video length in seconds, not render time'),
       fps: z.number().int().positive().default(60).describe('Frames per second'),
       outputDir: z.string().optional().describe('Folder to save the video in'),
+      filename: z.string().regex(/^[^/\\]+\.(webm|mp4)$/i).optional().describe('File name ending in .mp4 or .webm; the extension sets the format. Default: a generated name'),
+      format: z.enum(['webm', 'mp4']).optional().describe('Video format when no filename is given (default webm). Use mp4 for QuickTime, phones, and social uploads'),
+      overwrite: z.boolean().optional().describe('Replace an existing file with the same filename'),
     }),
     annotations: { readOnlyHint: false, openWorldHint: true },
   }, async (input, ctx) => {
     if ((input.source === undefined) === (input.html === undefined)) {
       return { content: [{ type: 'text', text: 'Pass exactly one of source or html.' }], isError: true };
+    }
+    if (input.filename && input.format && !input.filename.toLowerCase().endsWith(`.${input.format}`)) {
+      return { content: [{ type: 'text', text: 'The filename extension and format disagree; pass one or make them match.' }], isError: true };
     }
     if (input.resolution && (input.width || input.height)) {
       return { content: [{ type: 'text', text: 'Pass resolution or width and height, not both.' }], isError: true };

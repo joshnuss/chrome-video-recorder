@@ -13,7 +13,7 @@ const resolutionLines = Object.entries(RESOLUTIONS)
 const help = `Usage: chrome-video-recorder --url <URL> [options]
        chrome-video-recorder <URL | HTML_FILE> [options]
 
-Render CSS animations at exact frame timestamps, then encode a WebM video.
+Render CSS animations at exact frame timestamps, then encode a WebM or MP4 video.
 A source is required. To try the development demo, run npm run dev and pass
 --url http://127.0.0.1:5173/demo.html.
 
@@ -24,7 +24,9 @@ Options:
   --height <pixels>        Viewport/video height (default: 720)
   -d, --duration <sec>     Video duration, not render time (default: 10)
   --fps <number>           Samples/output frames per second (default: 120)
-  -o, --output <dir>       Output directory (default: ./videos)
+  -o, --output <path>      Output folder, or a .webm/.mp4 file path (default: ./videos)
+  -f, --format <format>    webm or mp4 (default: webm, or the --output extension)
+  --overwrite              Replace an existing --output file
   --headed                 Show Chrome while rendering
   --keep-frames            Keep the individual PNG screenshots
   --json-progress          Write newline-delimited JSON events to stderr
@@ -39,10 +41,11 @@ Examples:
   chrome-video-recorder --url http://localhost:5173 --resolution 1080p --fps 120 --duration 10
   chrome-video-recorder --url http://localhost:5173 -r instagram
   chrome-video-recorder ./scene.html -o ./renders --keep-frames
+  chrome-video-recorder ./scene.html -r tiktok -o intro.mp4
   chrome-video-recorder http://localhost:5173 --width 1080 --height 1920
 
-Requires Google Chrome and system FFmpeg with libvpx-vp9.
-Output names are generated automatically. Rendering may be slower than real time.
+Requires Google Chrome and system FFmpeg with libvpx-vp9 (WebM) or libx264 (MP4).
+When --output is a folder, the file name is generated. Rendering may be slower than real time.
 Controls existing main-document CSS/WAAPI animations, not JS timers or video.
 `;
 

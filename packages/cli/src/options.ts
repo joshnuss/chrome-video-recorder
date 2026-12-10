@@ -1,10 +1,13 @@
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
+import { dirname, extname, resolve } from 'node:path';
 import { resolveResolution } from './resolutions.js';
 import { resolveSource } from './source.js';
 
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_HEIGHT = 720;
+
+export const FORMATS = ['webm', 'mp4'] as const;
+export type Format = typeof FORMATS[number];
 
 export interface RenderOptions {
   width: number;
@@ -12,7 +15,12 @@ export interface RenderOptions {
   fps: number;
   duration: number;
   frames: number;
+  /** Folder for the video and its report. */
   output: string;
+  /** Exact video path when -o names a .webm or .mp4 file; otherwise the name is generated. */
+  file?: string;
+  format: Format;
+  overwrite: boolean;
   headed: boolean;
   keepFrames: boolean;
   source: string;
@@ -44,6 +52,8 @@ export function parseOptions(args: string[]): Command {
       duration: { type: 'string', short: 'd', default: '10' },
       fps: { type: 'string', default: '120' },
       output: { type: 'string', short: 'o', default: 'videos' },
+      format: { type: 'string', short: 'f' },
+      overwrite: { type: 'boolean', default: false },
       headed: { type: 'boolean', default: false },
       'keep-frames': { type: 'boolean', default: false },
       'json-progress': { type: 'boolean', default: false },
@@ -70,13 +80,30 @@ export function parseOptions(args: string[]): Command {
   const duration = positive('duration', values.duration);
   const frames = Math.max(1, Math.round(duration * fps));
   if (!Number.isSafeInteger(frames)) throw new Error('Duration × FPS exceeds the supported frame count.');
-  if (!values.output.trim()) throw new Error('--output must be a non-empty directory path.');
+  if (!values.output.trim()) throw new Error('--output must be a non-empty directory or file path.');
+  if (values.format !== undefined && !(FORMATS as readonly string[]).includes(values.format.toLowerCase())) {
+    throw new Error(`--format must be one of: ${FORMATS.join(', ')}.`);
+  }
+  // A path ending in a video extension is the video file; anything else is a folder.
+  const extension = extname(values.output).slice(1).toLowerCase();
+  const fileFormat = (FORMATS as readonly string[]).includes(extension) ? extension as Format : undefined;
+  const requested = values.format?.toLowerCase() as Format | undefined;
+  if (fileFormat && requested && fileFormat !== requested) {
+    throw new Error(`--output ends in .${fileFormat} but --format is ${requested}. Use one or the other.`);
+  }
+  const format: Format = fileFormat ?? requested ?? 'webm';
+  // H.264 in MP4 uses 4:2:0 color so QuickTime, Safari, and phones can play it, which needs even dimensions.
+  if (format === 'mp4' && (width % 2 || height % 2)) {
+    throw new Error(`MP4 needs an even width and height; got ${width} × ${height}.`);
+  }
 
   const source = resolveSource(values.url ?? positionals[0], values.url !== undefined);
 
   const options: RenderOptions = {
     width, height, fps, duration, frames, source,
-    output: resolve(values.output), headed: values.headed, keepFrames: values['keep-frames'],
+    output: fileFormat ? dirname(resolve(values.output)) : resolve(values.output),
+    ...(fileFormat && { file: resolve(values.output) }),
+    format, overwrite: values.overwrite, headed: values.headed, keepFrames: values['keep-frames'],
   };
   return { kind: 'render', options, dryRun: values['dry-run'], jsonProgress: values['json-progress'] };
 }

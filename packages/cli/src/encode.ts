@@ -1,8 +1,15 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import type { Format } from './options.js';
+
+const codecArgs: Record<Format, string[]> = {
+  webm: ['-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-pix_fmt', 'yuv444p', '-deadline', 'good', '-cpu-used', '4'],
+  // 4:2:0 and faststart so QuickTime, Safari, phones, and upload pages play it.
+  mp4: ['-c:v', 'libx264', '-crf', '18', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'],
+};
 
 export async function encode(
-  directory: string, count: number, fps: number, output: string, signal?: AbortSignal,
+  directory: string, count: number, fps: number, output: string, format: Format, signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
@@ -11,8 +18,7 @@ export async function encode(
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
       '-framerate', String(fps), '-start_number', '0',
       '-i', join(directory, 'frame-%08d.png'), '-frames:v', String(count),
-      '-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0',
-      '-pix_fmt', 'yuv444p', '-deadline', 'good', '-cpu-used', '4', output,
+      ...codecArgs[format], output,
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
     let errors = '';
     let killTimer: NodeJS.Timeout | undefined;

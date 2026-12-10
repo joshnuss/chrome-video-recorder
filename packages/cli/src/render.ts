@@ -1,10 +1,10 @@
 import { chromium, type Browser, type JSHandle, type Page } from 'playwright';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { encode } from './encode.js';
-import type { RenderOptions } from './options.js';
+import type { Format, RenderOptions } from './options.js';
 
 import { createLogger, type Logger } from './progress.js';
 import { withCleanup } from './cleanup.js';
@@ -23,8 +23,8 @@ interface CaptureResult {
 
 export async function render(options: RenderOptions, log: Logger = createLogger(false), signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
-  checkDependencies();
-  const files = await createOutputPaths(options.output);
+  checkDependencies(options.format);
+  const files = await createOutputPaths(options);
 
   const output = await withCleanup(async () => {
     const capture = await captureWithChrome(options, files.framesDirectory, log, signal);
@@ -33,7 +33,10 @@ export async function render(options: RenderOptions, log: Logger = createLogger(
     });
     signal?.throwIfAborted();
     const encodingStarted = performance.now();
-    await encode(files.framesDirectory, options.frames, options.fps, files.video, signal);
+    // Encode beside the frames, then move it into place, so a failure never leaves a partial video.
+    const encoded = join(files.framesDirectory, `video.${options.format}`);
+    await encode(files.framesDirectory, options.frames, options.fps, encoded, options.format, signal);
+    await rename(encoded, files.video);
     const encodingSeconds = (performance.now() - encodingStarted) / 1000;
     await writeReport(options, files.report, capture, encodingSeconds);
     signal?.throwIfAborted();
@@ -58,11 +61,17 @@ const ffmpegInstall = 'Install it with `brew install ffmpeg` (macOS), `winget in
   + 'or `sudo apt install ffmpeg` (Debian/Ubuntu), and make sure ffmpeg is on PATH.';
 
 // Fail before capturing any frames: a missing encoder would otherwise surface only after rendering.
-function checkDependencies(): void {
-  const encoders = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
-  if (encoders.error || encoders.status !== 0) throw new Error(`FFmpeg is required. ${ffmpegInstall}`);
-  if (!/\blibvpx-vp9\b/.test(encoders.stdout)) {
-    throw new Error(`This FFmpeg cannot encode VP9 (libvpx-vp9 is missing). ${ffmpegInstall}`);
+const encoders: Record<Format, { name: string; codec: string }> = {
+  webm: { name: 'libvpx-vp9', codec: 'VP9' },
+  mp4: { name: 'libx264', codec: 'H.264' },
+};
+
+function checkDependencies(format: Format): void {
+  const list = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+  if (list.error || list.status !== 0) throw new Error(`FFmpeg is required. ${ffmpegInstall}`);
+  const { name, codec } = encoders[format];
+  if (!new RegExp(`\\b${name}\\b`).test(list.stdout)) {
+    throw new Error(`This FFmpeg cannot encode ${codec} (${name} is missing). ${ffmpegInstall}`);
   }
 }
 
@@ -81,13 +90,18 @@ async function launchChrome(headed: boolean): Promise<Browser> {
   }
 }
 
-async function createOutputPaths(outputDirectory: string): Promise<OutputPaths> {
-  await mkdir(outputDirectory, { recursive: true });
-  const name = randomUUID();
+async function createOutputPaths(options: RenderOptions): Promise<OutputPaths> {
+  const directory = options.file ? dirname(options.file) : options.output;
+  const video = options.file ?? join(directory, `${randomUUID()}.${options.format}`);
+  // Refuse before capturing frames: FFmpeg would otherwise fail only after the whole render.
+  if (options.file && !options.overwrite && await access(video).then(() => true, () => false)) {
+    throw new Error(`${video} already exists. Pass --overwrite to replace it, or choose another name.`);
+  }
+  await mkdir(directory, { recursive: true });
   return {
-    video: join(outputDirectory, `${name}.webm`),
-    report: join(outputDirectory, `${name}.json`),
-    framesDirectory: await mkdtemp(join(outputDirectory, '.frames-')),
+    video,
+    report: join(directory, `${basename(video, extname(video))}.json`),
+    framesDirectory: await mkdtemp(join(directory, '.frames-')),
   };
 }
 

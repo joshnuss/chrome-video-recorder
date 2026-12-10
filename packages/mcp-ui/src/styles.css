@@ -72,5 +72,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   padding: 6px 8px;
   width: 100%;
 }
+.header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.header h2 { flex-shrink: 0; }
+.header .path { min-width: 0; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
 .row label { min-width: 110px; }

@@ -169,7 +169,10 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
 
   return (
     <main className="card">
-      <h2>{phaseLabels[job?.phase ?? 'launching']}</h2>
+      <div className="header">
+        <h2>{phaseLabels[job?.phase ?? 'launching']}</h2>
+        {job?.output && <p className="muted small path" title={job.output}>{shortenPath(job.output, 48)}</p>}
+      </div>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
         {frames > 0 || job?.phase === 'encoding'
           ? <div style={{ width: `${fraction * 100}%` }} />
@@ -178,7 +181,6 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
       {(frames > 0 || job?.phase === 'encoding') && (
         <p className="muted">{Math.round(fraction * 100)}%{remaining ? ` · ${remaining}` : ''}</p>
       )}
-      {job?.output && <p className="muted small path" title={job.output}>{shortenPath(job.output)}</p>}
       <div className="actions end">
         <button disabled={!job} onClick={() => job && void app.callServerTool({ name: 'cancel_render', arguments: { jobId: job.id } })}>Cancel</button>
       </div>

@@ -1,0 +1,14 @@
+{
+  "name": "chrome-video-recorder",
+  "description": "Plugins for rendering HTML/CSS animations and web pages into video.",
+  "owner": {
+    "name": "Joshua Nussbaum"
+  },
+  "plugins": [
+    {
+      "name": "chrome-video-recorder",
+      "source": "./plugin",
+      "description": "Render HTML/CSS animations and web pages into videos with chrome-video-recorder, and write pages designed to be rendered."
+    }
+  ]
+}

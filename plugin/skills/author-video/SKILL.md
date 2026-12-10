@@ -1,0 +1,56 @@
+---
+name: author-video
+description: Writes HTML/CSS pages designed to be rendered into videos with chrome-video-recorder, such as title cards, intros, lower thirds, animated text, logo reveals, and social media clips. Use when the user asks to make, design, or animate a video, motion graphic, or animated scene with HTML/CSS, or when a page renders as a still or wrongly timed video. For rendering an existing page, use render-video.
+---
+
+# Author a video in HTML/CSS
+
+The renderer does not play the page in real time. After the page loads, it finds every animation in the main document, pauses them all, sets them to time 0, and then for each frame sets every animation's current time to `frame / fps` seconds and takes a screenshot. Write the page for that model: everything that moves must be a CSS animation (or Web Animation) that exists once the page has loaded, and the page's timeline starts at 0 for every animation at once.
+
+## What moves and what doesn't
+
+Captured:
+
+- CSS `@keyframes` animations on any element or pseudo-element, including `animation-delay`, iteration counts, `infinite`, easing, and `steps()`.
+- Web Animations created with `element.animate()` in a script that runs before the `load` event.
+
+Not captured, so they appear frozen or jump: JavaScript timers and `requestAnimationFrame`, CSS transitions, canvas and WebGL, `<video>`, animated GIFs, iframes, scroll-driven animations, and any animation created after load, such as one started by a class change in a `setTimeout`. Rewrite these as `@keyframes`.
+
+## Rules that get videos wrong when skipped
+
+- **Sequence with `animation-delay` and use `animation-fill-mode: both`.** All animations start together at time 0. A delayed element without `backwards` or `both` shows its final un-animated style until its delay ends, so it flashes on screen at frame 0. Without `forwards` or `both`, it snaps back when the animation ends.
+- **Fit the timeline inside `--duration`.** The last frame is sampled at `(frames - 1) / fps`, just before the duration. Finish the last movement at least half a second early and hold the final state, so the video doesn't end mid-motion.
+- **Design for exactly the video size.** The viewport is the video's width × height at 1× pixel ratio, and only the viewport is captured. Set `html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }` and lay out with `vw`/`vh` or the exact pixel size, so nothing scrolls or crops.
+- **Set a background.** The video has no transparency; an unset background renders white.
+- **Load assets before time 0.** The renderer waits for web fonts in use and for `<img>` elements to decode. Use each font on visible text from the start, and use `<img>` (or an inline `data:` URL) for any image that must be in the first frame.
+- **Keep it in one file.** Put CSS and any script inline in one `.html` file and render it by path. Remote fonts and images work but need the network at render time.
+
+## Workflow
+
+1. Agree on the size (a preset such as `1080p` or `instagram-story`) and duration first, because both shape the layout and the timeline.
+2. Write the page, then open it in a browser if you can and check that it plays as intended in real time.
+3. Render a draft with the `render-video` skill at `--fps 30 --keep-frames`. Open the frames near the start, middle, and end (`frame-00000000.png` and so on, in the folder the CLI logs) and check that nothing flashes, crops, or ends mid-motion.
+4. Render the final video at the size, duration, and frame rate the user wants.
+
+## Example
+
+A 4-second title card for `--resolution 1080p --duration 4`: the title slides in, the subtitle follows half a second later, and both hold until the end.
+
+```html
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }
+  body { display: grid; place-content: center; text-align: center; background: #0f172a; color: white; font-family: system-ui, sans-serif; }
+  h1 { font-size: 9vw; margin: 0; animation: rise 1s ease-out both; }
+  p { font-size: 3vw; color: #cbd5e1; animation: rise 1s ease-out 0.5s both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4vh); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+  <h1>Launch Day</h1>
+  <p>December 2026</p>
+</body>
+</html>
+```

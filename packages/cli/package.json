@@ -1,6 +1,6 @@
 {
   "name": "chrome-video-recorder",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
   "description": "Render CSS animation timelines into video, one frame at a time",
   "type": "module",

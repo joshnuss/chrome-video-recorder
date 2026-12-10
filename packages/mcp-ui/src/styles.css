@@ -35,7 +35,7 @@ p { margin: 0; }
 .small { font-size: 12px; }
 .error { color: var(--danger); white-space: pre-wrap; }
 .warning { color: var(--warn); }
-.path { font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.path { font-family: var(--font-mono, ui-monospace, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .bar { height: 8px; border-radius: 4px; background: var(--subtle); overflow: hidden; }
 .bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.4s ease; }
@@ -47,6 +47,7 @@ p { margin: 0; }
 .placeholder { color: #9ca3af; padding: 72px 0; font-size: 13px; }
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.actions.end { justify-content: flex-end; }
 button {
   font: inherit;
   padding: 6px 14px;

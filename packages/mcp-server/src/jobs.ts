@@ -28,6 +28,7 @@ export interface Job {
   phase: Phase;
   framesRendered: number;
   totalFrames: number;
+  /** Where the video is saved; set when the job starts. */
   output?: string;
   error?: string;
   warnings: string[];
@@ -65,6 +66,8 @@ export function startJob(request: RenderRequest): Job {
     id: randomUUID(), phase: 'queued', framesRendered: 0,
     totalFrames: Math.max(1, Math.round(request.duration * request.fps)),
     warnings: [], createdAt: Date.now(),
+    // Named up front, so the view can show where the video goes while it renders.
+    output: join(request.outputDir ?? defaultOutputDir(), request.filename ?? `${randomUUID()}.${request.format ?? 'webm'}`),
   };
   const record: JobRecord = { job, request, cancelRequested: false, listeners: new Set() };
   records.set(job.id, record);
@@ -148,14 +151,13 @@ async function runNext(): Promise<void> {
   }
 }
 
-function cliArgs({ request }: JobRecord, source: string): string[] {
+function cliArgs({ job, request }: JobRecord, source: string): string[] {
   const size = request.resolution
     ? ['--resolution', request.resolution]
     : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
   return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
-    // A filename makes -o an exact file whose extension sets the format; otherwise --format applies.
-    '-o', join(request.outputDir ?? defaultOutputDir(), request.filename ?? ''),
-    ...(request.format && !request.filename ? ['--format', request.format] : []),
+    // An -o ending in .webm or .mp4 is an exact file whose extension sets the format.
+    '-o', job.output!,
     ...(request.overwrite ? ['--overwrite'] : []), '--json-progress'];
 }
 

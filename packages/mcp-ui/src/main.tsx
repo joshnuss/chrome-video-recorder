@@ -178,7 +178,8 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
       {(frames > 0 || job?.phase === 'encoding') && (
         <p className="muted">{Math.round(fraction * 100)}%{remaining ? ` · ${remaining}` : ''}</p>
       )}
-      <div className="actions">
+      {job?.output && <p className="muted small path" title={job.output}>{shortenPath(job.output)}</p>}
+      <div className="actions end">
         <button disabled={!job} onClick={() => job && void app.callServerTool({ name: 'cancel_render', arguments: { jobId: job.id } })}>Cancel</button>
       </div>
     </main>
@@ -209,7 +210,7 @@ function Completed({ app, job, onEdit }: { app: App; job: Job; onEdit: () => voi
           : preview?.poster ? <img src={preview.poster} alt="First look at the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
       </div>
       <h2>{name}</h2>
-      <p className="muted small path" title={job.output}>{job.output}</p>
+      <p className="muted small path" title={job.output}>{job.output && shortenPath(job.output)}</p>
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
       <div className="actions">
@@ -302,6 +303,19 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
       </div>
     </form>
   );
+}
+
+/** Shortens a long path: a long folder becomes its last folder, and a long file name loses its middle. */
+function shortenPath(path: string, max = 64): string {
+  if (path.length <= max) return path;
+  const parts = path.split(/([/\\])/);
+  const name = parts.pop()!;
+  const folder = parts.join('');
+  const shownFolder = folder.length > max / 2 && parts.length > 3 ? `…${parts.slice(-3).join('')}` : folder;
+  const room = Math.max(16, max - shownFolder.length);
+  if (name.length <= room) return shownFolder + name;
+  const tail = Math.ceil((room - 1) / 2);
+  return `${shownFolder}${name.slice(0, room - 1 - tail)}…${name.slice(-tail)}`;
 }
 
 function formatSeconds(seconds: number): string {

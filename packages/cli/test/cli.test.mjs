@@ -36,7 +36,8 @@ test('help and version run without launching the renderer', async () => {
     assert.match(help.stdout, new RegExp(`\\b${name}\\b`));
   }
   assert.equal(help.stderr, '');
-  assert.equal((await run(['--version'])).stdout.trim(), '0.1.0');
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal((await run(['--version'])).stdout.trim(), version);
 });
 
 test('dry-run resolves local source and output against caller cwd, including spaces', async () => {

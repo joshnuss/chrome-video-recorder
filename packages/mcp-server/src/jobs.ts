@@ -1,0 +1,185 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import type { RenderEvent } from 'chrome-video-recorder/dist/progress.js';
+
+export type Phase = 'queued' | 'launching' | 'starting' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';
+
+export interface RenderRequest {
+  source?: string;
+  html?: string;
+  resolution?: string;
+  width?: number;
+  height?: number;
+  duration: number;
+  fps: number;
+  outputDir?: string;
+}
+
+export interface Job {
+  id: string;
+  phase: Phase;
+  framesRendered: number;
+  totalFrames: number;
+  output?: string;
+  error?: string;
+  warnings: string[];
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+}
+
+interface JobRecord {
+  job: Job;
+  request: RenderRequest;
+  child?: ChildProcess;
+  cancelRequested: boolean;
+  listeners: Set<() => void>;
+}
+
+const finished: Phase[] = ['completed', 'failed', 'cancelled'];
+export const isFinished = (job: Job) => finished.includes(job.phase);
+
+// The CLI has no exports map, so its package.json is resolvable and dist/cli.js sits next to it.
+// CHROME_VIDEO_RECORDER_CLI lets tests substitute a fake CLI that emits the same events.
+const cliPath = process.env.CHROME_VIDEO_RECORDER_CLI
+  ?? join(dirname(createRequire(import.meta.url).resolve('chrome-video-recorder/package.json')), 'dist', 'cli.js');
+
+export function defaultOutputDir(): string {
+  return join(homedir(), process.platform === 'darwin' ? 'Movies' : 'Videos', 'Chrome Video Recorder');
+}
+
+const records = new Map<string, JobRecord>();
+const queue: JobRecord[] = [];
+let running: JobRecord | undefined;
+
+export function startJob(request: RenderRequest): Job {
+  const job: Job = {
+    id: randomUUID(), phase: 'queued', framesRendered: 0,
+    totalFrames: Math.max(1, Math.round(request.duration * request.fps)),
+    warnings: [], createdAt: Date.now(),
+  };
+  const record: JobRecord = { job, request, cancelRequested: false, listeners: new Set() };
+  records.set(job.id, record);
+  queue.push(record);
+  // One render at a time: each keeps Chrome and FFmpeg busy.
+  void runNext();
+  return job;
+}
+
+export const getJob = (id: string) => records.get(id)?.job;
+
+export function cancelJob(id: string): Job | undefined {
+  const record = records.get(id);
+  if (!record || isFinished(record.job)) return record?.job;
+  record.cancelRequested = true;
+  if (record.child) record.child.kill('SIGTERM');
+  else {
+    queue.splice(queue.indexOf(record), 1);
+    update(record, { phase: 'cancelled', finishedAt: Date.now() });
+  }
+  return record.job;
+}
+
+export function cancelAll(): void {
+  for (const id of records.keys()) cancelJob(id);
+}
+
+/** Calls onUpdate after each change until the job finishes, seconds pass, or the signal aborts. */
+export function waitForJob(id: string, seconds: number, onUpdate: (job: Job) => void, signal?: AbortSignal): Promise<Job> {
+  const record = records.get(id)!;
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      record.listeners.delete(listener);
+      signal?.removeEventListener('abort', done);
+      resolve(record.job);
+    };
+    const listener = () => {
+      onUpdate(record.job);
+      if (isFinished(record.job)) done();
+    };
+    const timer = setTimeout(done, seconds * 1000);
+    record.listeners.add(listener);
+    signal?.addEventListener('abort', done, { once: true });
+    if (isFinished(record.job) || seconds <= 0 || signal?.aborted) done();
+  });
+}
+
+function update(record: JobRecord, changes: Partial<Job>): void {
+  Object.assign(record.job, changes);
+  for (const listener of [...record.listeners]) listener();
+}
+
+async function runNext(): Promise<void> {
+  if (running) return;
+  const record = queue.shift();
+  if (!record) return;
+  running = record;
+  // The CLI emits nothing while Chrome launches and the page loads.
+  update(record, { phase: 'launching', startedAt: Date.now() });
+  let sceneDir: string | undefined;
+  try {
+    let source = record.request.source!;
+    if (record.request.html !== undefined) {
+      sceneDir = await mkdtemp(join(tmpdir(), 'chrome-video-recorder-'));
+      source = join(sceneDir, 'scene.html');
+      await writeFile(source, record.request.html);
+    }
+    await runCli(record, source);
+  } catch (error) {
+    update(record, { phase: 'failed', error: error instanceof Error ? error.message : String(error), finishedAt: Date.now() });
+  } finally {
+    if (sceneDir) await rm(sceneDir, { recursive: true, force: true });
+    running = undefined;
+    void runNext();
+  }
+}
+
+function cliArgs({ request }: JobRecord, source: string): string[] {
+  const size = request.resolution
+    ? ['--resolution', request.resolution]
+    : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
+  return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
+    '-o', request.outputDir ?? defaultOutputDir(), '--json-progress'];
+}
+
+function runCli(record: JobRecord, source: string): Promise<void> {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, cliArgs(record, source), { stdio: ['ignore', 'pipe', 'pipe'] });
+    record.child = child;
+    let stdout = '';
+    child.stdout!.on('data', chunk => { stdout += chunk; });
+    createInterface({ input: child.stderr! }).on('line', line => handleEvent(record, line));
+    child.on('error', error => { record.job.error ??= error.message; });
+    child.on('close', code => {
+      record.child = undefined;
+      const finishedAt = Date.now();
+      if (code === 0) update(record, { phase: 'completed', output: record.job.output ?? stdout.trim(), finishedAt });
+      else if (record.cancelRequested || code === 130 || code === 143) update(record, { phase: 'cancelled', finishedAt });
+      else update(record, { phase: 'failed', error: record.job.error ?? `The renderer exited with code ${code}.`, finishedAt });
+      resolve();
+    });
+  });
+}
+
+function handleEvent(record: JobRecord, line: string): void {
+  let event: RenderEvent & { message?: string };
+  try { event = JSON.parse(line); } catch { return; }
+  const message = event.message?.replace(/^chrome-video-recorder: /, '');
+  if (event.type === 'progress') {
+    // The last-frame rendering event is always followed by an encoding event with the same count.
+    if (event.phase === 'rendering' && event.framesRendered === event.totalFrames) return;
+    update(record, { phase: event.phase, framesRendered: event.framesRendered, totalFrames: event.totalFrames });
+  } else if (event.type === 'completed') {
+    record.job.output = event.output;
+  } else if (event.type === 'warning' && message) {
+    update(record, { warnings: [...record.job.warnings, message] });
+  } else if (event.type === 'error' && message) {
+    record.job.error = message;
+  }
+}

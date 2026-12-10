@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+process.env.CHROME_VIDEO_RECORDER_CLI = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url));
+const { Client, InMemoryTransport } = await import('@modelcontextprotocol/client');
+const { createServer } = await import('../dist/server.js');
+
+async function connect() {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await createServer().connect(a);
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(b);
+  return client;
+}
+
+test('render_video streams strictly increasing progress, counting encoding as one step', async () => {
+  const client = await connect();
+  const updates = [];
+  const result = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com', duration: 1, fps: 3 } },
+    { onprogress: p => updates.push([p.progress, p.total]) });
+  assert.equal(result.structuredContent.status, 'completed');
+  assert.equal(result.structuredContent.output, '/videos/out.webm');
+  assert.deepEqual(updates, [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]);
+});
+
+test('renders fail with the CLI message, without the program prefix', async () => {
+  const client = await connect();
+  const result = await client.callTool({ name: 'render_video', arguments: { source: 'http://fail.example', duration: 1, fps: 3 } });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /^The render failed: Google Chrome is required\.$/);
+});
+
+test('cancelling a running render kills the CLI and marks the job cancelled', async () => {
+  const { startJob, cancelJob, waitForJob } = await import('../dist/jobs.js');
+  const job = startJob({ source: 'http://hang.example', duration: 1, fps: 3 });
+  for (let i = 0; i < 50 && job.phase !== 'starting'; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(job.phase, 'starting');
+  cancelJob(job.id);
+  const done = await waitForJob(job.id, 5, () => {});
+  assert.equal(done.phase, 'cancelled');
+});
+
+test('rejects both source and html', async () => {
+  const client = await connect();
+  const result = await client.callTool({ name: 'render_video', arguments: { source: 'x', html: '<p>', duration: 1 } });
+  assert.equal(result.isError, true);
+});

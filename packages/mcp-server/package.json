@@ -1,0 +1,33 @@
+{
+  "name": "@chrome-video-recorder/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that renders HTML/CSS animations and web pages into video with chrome-video-recorder",
+  "type": "module",
+  "bin": {
+    "chrome-video-recorder-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc && cp ../../plugin/skills/author-video/SKILL.md dist/author-video.md",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "chrome-video-recorder": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  }
+}

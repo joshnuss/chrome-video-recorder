@@ -1,12 +1,19 @@
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
 import { z } from 'zod';
-import { cancelJob, defaultOutputDir, getJob, isFinished, startJob, waitForJob, type Job } from './jobs.js';
+import { cancelJob, defaultOutputDir, getJob, getRequest, isFinished, newestJob, startJob, waitForJob, type Job } from './jobs.js';
+import { createPreview, revealFile, type Preview } from './preview.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 // The build copies the plugin's author-video skill here, so the skill stays the one source.
 const authoringGuide = readFileSync(new URL('./author-video.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+
+// The React view from packages/mcp-ui, bundled into one HTML file that the build copies here.
+const VIEW_URI = 'ui://chrome-video-recorder/render.html';
+const previews = new Map<string, Promise<Preview>>();
 
 const INITIAL_WAIT_SECONDS = 20;
 const MAX_WAIT_SECONDS = 60;
@@ -64,8 +71,14 @@ const notFound = (jobId: string): CallToolResult => ({ content: [{ type: 'text',
 export function createServer(): McpServer {
   const server = new McpServer({ name: 'chrome-video-recorder', version: pkg.version }, { instructions });
 
-  server.registerTool('render_video', {
+  registerAppResource(server, 'Render view', VIEW_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+    contents: [{ uri: VIEW_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(new URL('./render.html', import.meta.url), 'utf8') }],
+  }));
+
+  // Hosts that support MCP Apps show the view next to this call; others use the text result.
+  registerAppTool(server, 'render_video', {
     title: 'Render video',
+    _meta: { ui: { resourceUri: VIEW_URI } },
     description: `Render a web page or HTML/CSS animation into a WebM or MP4 video. Pass exactly one of source (an http(s) URL or an HTML file path) or html (a complete HTML document). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
     inputSchema: z.object({
       source: z.string().optional().describe('http(s) URL or path to an HTML file'),
@@ -96,15 +109,17 @@ export function createServer(): McpServer {
 
   server.registerTool('get_render', {
     title: 'Get render status',
-    description: `Return a render's phase, frames, and output path. Set waitSeconds (up to ${MAX_WAIT_SECONDS}) to wait for it to finish while receiving progress.`,
+    description: `Return a render's phase, frames, and output path. Omit jobId for the newest render. Set waitSeconds (up to ${MAX_WAIT_SECONDS}) to wait for it to finish while receiving progress.`,
     inputSchema: z.object({
-      jobId: z.string(),
+      jobId: z.string().optional(),
       waitSeconds: z.number().min(0).max(MAX_WAIT_SECONDS).default(0),
     }),
     annotations: { readOnlyHint: true },
   }, async ({ jobId, waitSeconds }, ctx) => {
-    const job = getJob(jobId);
-    return job ? waitWithProgress(job, waitSeconds, ctx) : notFound(jobId);
+    // The view gets render_video's jobId only when that call returns, so it follows the newest job until then.
+    const job = jobId === undefined ? newestJob() : getJob(jobId);
+    if (job) return waitWithProgress(job, waitSeconds, ctx);
+    return jobId === undefined ? { content: [{ type: 'text', text: 'No renders yet.' }], isError: true } : notFound(jobId);
   });
 
   server.registerTool('cancel_render', {
@@ -116,6 +131,50 @@ export function createServer(): McpServer {
     const job = cancelJob(jobId);
     if (!job) return notFound(jobId);
     return result(await waitForJob(jobId, 10, () => {}, ctx.mcpReq.signal));
+  });
+
+  const finishedOutput = (jobId: string) => {
+    const job = getJob(jobId);
+    return job?.phase === 'completed' && job.output ? job.output : undefined;
+  };
+  const viewOnly = { ui: { visibility: ['app' as const] } };
+
+  registerAppTool(server, 'get_preview', {
+    title: 'Get video preview',
+    description: 'Return a poster image and a small preview of a finished render as data URLs, for the view to play.',
+    inputSchema: z.object({ jobId: z.string() }),
+    annotations: { readOnlyHint: true },
+    _meta: viewOnly,
+  }, async ({ jobId }) => {
+    const output = finishedOutput(jobId);
+    if (!output) return notFound(jobId);
+    if (!previews.has(jobId)) {
+      const preview = createPreview(output, getRequest(jobId)!.duration);
+      preview.catch(() => previews.delete(jobId));
+      previews.set(jobId, preview);
+    }
+    try {
+      const preview = await previews.get(jobId)!;
+      return { content: [{ type: 'text', text: preview.video ? 'Preview ready.' : 'Poster ready; the video is too long to preview.' }], structuredContent: { ...preview } };
+    } catch (error) {
+      return { content: [{ type: 'text', text: `Could not create a preview: ${error instanceof Error ? error.message : error}` }], isError: true };
+    }
+  });
+
+  registerAppTool(server, 'reveal_output', {
+    title: 'Show video in folder',
+    description: 'Show a finished render in Finder or Explorer.',
+    inputSchema: z.object({ jobId: z.string() }),
+    _meta: viewOnly,
+  }, async ({ jobId }) => {
+    const output = finishedOutput(jobId);
+    if (!output) return notFound(jobId);
+    try {
+      await revealFile(output);
+      return { content: [{ type: 'text', text: `Showed ${output}` }] };
+    } catch (error) {
+      return { content: [{ type: 'text', text: `Could not open the folder: ${error instanceof Error ? error.message : error}` }], isError: true };
+    }
   });
 
   server.registerPrompt('create_video', {

@@ -45,3 +45,16 @@ test('rejects both source and html', async () => {
   const result = await client.callTool({ name: 'render_video', arguments: { source: 'x', html: '<p>', duration: 1 } });
   assert.equal(result.isError, true);
 });
+
+test('render_video opens the view, and the view-only tools stay hidden from the model', async () => {
+  const client = await connect();
+  const { tools } = await client.listTools();
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
+  const uri = byName.render_video._meta.ui.resourceUri;
+  assert.equal(uri, 'ui://chrome-video-recorder/render.html');
+  assert.deepEqual(byName.get_preview._meta.ui.visibility, ['app']);
+  assert.deepEqual(byName.reveal_output._meta.ui.visibility, ['app']);
+  const { contents } = await client.readResource({ uri });
+  assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
+  assert.match(contents[0].text, /<div id="root">/);
+});

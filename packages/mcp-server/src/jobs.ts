@@ -76,6 +76,11 @@ export function startJob(request: RenderRequest): Job {
 
 export const getJob = (id: string) => records.get(id)?.job;
 
+export const getRequest = (id: string) => records.get(id)?.request;
+
+/** The most recently started job. Maps keep insertion order. */
+export const newestJob = () => [...records.values()].at(-1)?.job;
+
 export function cancelJob(id: string): Job | undefined {
   const record = records.get(id);
   if (!record || isFinished(record.job)) return record?.job;

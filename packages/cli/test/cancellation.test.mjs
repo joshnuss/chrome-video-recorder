@@ -77,7 +77,7 @@ setInterval(() => {}, 1000);
     process.env.PATH = `${root}:${oldPath}`;
     const controller = new AbortController();
     const reason = new RenderCancelled('SIGTERM');
-    const encoding = encode(root, 1, 1, join(root, 'video.webm'), controller.signal);
+    const encoding = encode(root, 1, 1, join(root, 'video.webm'), 'webm', controller.signal);
     const assertion = assert.rejects(encoding, error => error === reason);
     try {
       let ready = false;

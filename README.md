@@ -25,7 +25,7 @@ It seeks animations to exact timestamps and captures every frame, so a 10-second
 Requires Node.js 20.19–20.x or 22.12+ and two programs on your computer:
 
 - **Google Chrome**, from [google.com/chrome](https://www.google.com/chrome/).
-- **FFmpeg** with VP9 support (`libvpx-vp9`). The standard builds below include it.
+- **FFmpeg** with VP9 (`libvpx-vp9`) for WebM and H.264 (`libx264`) for MP4. The standard builds below include it.
 
 | System | Install FFmpeg |
 | --- | --- |
@@ -49,7 +49,7 @@ chrome-video-recorder \
   --resolution 4k \
   --duration 10 \
   --fps 120 \
-  --output example.webm
+  --output example.mp4
 ```
 
 Or specify custom dimensions directly with `--width` and `--height`:
@@ -74,7 +74,9 @@ chrome-video-recorder \
 | `--height` | `720` | Viewport and video height in pixels |
 | `-d, --duration` | `10` | Video duration in seconds |
 | `--fps` | `120` | Frames per second |
-| `-o, --output` | `./videos` | Output directory or path; For directories, filenames are generated |
+| `-o, --output` | `./videos` | Output folder, or a `.webm`/`.mp4` file path. The extension picks the format; for folders, file names are generated |
+| `-f, --format` | `webm` | `webm` (VP9, 4:4:4) or `mp4` (H.264, 4:2:0, needs an even width and height) |
+| `--overwrite` | Off | Replace an existing output file |
 | `--headed` | Off | Show Chrome |
 | `--keep-frames` | Off | Retain PNG frames |
 | `--json-progress` | Off | Write JSON events to stderr |
@@ -111,7 +113,7 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
   produces 1,200 frames, even when rendering takes longer than ten seconds.
 - Fractional durations round to a whole frame, with a minimum of one frame.
 - PNG frames require temporary disk space and are removed unless `--keep-frames`
-  is set. Encoding uses VP9, CRF 18, and 4:4:4 color; output is not lossless.
+  is set. WebM uses VP9 with 4:4:4 color and MP4 uses H.264 with 4:2:0 color, both at CRF 18; output is not lossless.
 - Only CSS/WAAPI animations found in the main document at capture setup are
   controlled. JavaScript timers, canvas/WebGL, video, animated images, iframes,
   scroll-driven animations, and animations created later are not synchronized.

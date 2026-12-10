@@ -1,11 +1,11 @@
 ---
 name: render-video
-description: Renders a web page, local HTML file, or HTML/CSS animation into a WebM video with the chrome-video-recorder CLI, frame by frame at an exact frame rate. Use when the user asks to record, render, export, or capture a page, animation, title card, or intro as a video or MP4/WebM, including for Instagram, TikTok, or YouTube sizes. Not for screen-recording live interaction or recording audio.
+description: Renders a web page, local HTML file, or HTML/CSS animation into a WebM or MP4 video with the chrome-video-recorder CLI, frame by frame at an exact frame rate. Use when the user asks to record, render, export, or capture a page, animation, title card, or intro as a video or MP4/WebM, including for Instagram, TikTok, or YouTube sizes. Not for screen-recording live interaction or recording audio.
 ---
 
 # Render a video with chrome-video-recorder
 
-chrome-video-recorder opens a page in the user's own Google Chrome, pauses every CSS animation, seeks them to exact timestamps, screenshots each frame, and encodes the frames into a VP9 WebM with FFmpeg. A 10-second video at 60 FPS is always 600 frames, however long rendering takes. When the page itself still needs to be written, also load the `author-video` skill.
+chrome-video-recorder opens a page in the user's own Google Chrome, pauses every CSS animation, seeks them to exact timestamps, screenshots each frame, and encodes the frames with FFmpeg into a VP9 WebM or an H.264 MP4. A 10-second video at 60 FPS is always 600 frames, however long rendering takes. When the page itself still needs to be written, also load the `author-video` skill.
 
 If the chrome-video-recorder MCP server's tools are connected, use them instead of running the CLI.
 
@@ -14,11 +14,13 @@ If the chrome-video-recorder MCP server's tools are connected, use them instead 
 Run the published CLI with `npx`, so nothing needs installing first:
 
 ```sh
-npx -y chrome-video-recorder <URL or HTML file> --resolution 1080p --duration 10 --fps 60 -o <output folder> --json-progress
+npx -y chrome-video-recorder <URL or HTML file> --resolution 1080p --duration 10 --fps 60 -o <folder or file.mp4> --json-progress
 ```
 
 - The source is an `http(s)://` URL or a path to an HTML file. A local dev server such as `http://localhost:5173` must already be running.
-- `-o` is a folder, never a file name. The CLI creates it and names the video itself, such as `videos/3f2a….webm`, next to a `.json` report with the same name. Default: `./videos`.
+- `-o` is either a video file or a folder. A path ending in `.mp4` or `.webm` is the exact file, and its extension sets the format; any other path is a folder where the CLI generates a name such as `videos/3f2a….webm`. A `.json` report with the same name goes beside the video. Default: `./videos`.
+- Format: use `.mp4` (H.264) when the user wants to share, upload to social media, or play in QuickTime or on a phone; it needs an even width and height, which every preset has. WebM (VP9, sharper color) is the default. With a folder, pick the format with `--format mp4`.
+- If the named file already exists, the CLI stops before rendering. Pass `--overwrite` only when the user wants it replaced; otherwise choose a new name.
 - Stdout holds only the finished video's path. Read it from there and give the user that path.
 - Size: pass `--resolution <preset>` or `--width` and `--height`, never both. Presets: `360p`, `480p`, `720p`, `1080p`, `1440p`, `4k`, `5k`, `8k`, `instagram` (1080×1080), `instagram-portrait` (1080×1350), `instagram-story`, `tiktok`, `youtube-shorts` (all 1080×1920), and `youtube` (1920×1080). Default: 1280×720.
 - `--duration` is the video's length in seconds, not how long rendering takes. `--fps` defaults to 120, which doubles the work compared with 60; use 60 unless the user asks for more, and 30 for a quick draft.

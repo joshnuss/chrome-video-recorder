@@ -18,6 +18,9 @@ export interface RenderRequest {
   duration: number;
   fps: number;
   outputDir?: string;
+  filename?: string;
+  format?: 'webm' | 'mp4';
+  overwrite?: boolean;
 }
 
 export interface Job {
@@ -145,7 +148,10 @@ function cliArgs({ request }: JobRecord, source: string): string[] {
     ? ['--resolution', request.resolution]
     : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
   return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
-    '-o', request.outputDir ?? defaultOutputDir(), '--json-progress'];
+    // A filename makes -o an exact file whose extension sets the format; otherwise --format applies.
+    '-o', join(request.outputDir ?? defaultOutputDir(), request.filename ?? ''),
+    ...(request.format && !request.filename ? ['--format', request.format] : []),
+    ...(request.overwrite ? ['--overwrite'] : []), '--json-progress'];
 }
 
 function runCli(record: JobRecord, source: string): Promise<void> {

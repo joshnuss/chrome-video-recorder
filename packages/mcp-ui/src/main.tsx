@@ -44,7 +44,7 @@ const phaseLabels: Record<Job['phase'], string> = {
   queued: 'Waiting for another render to finish',
   launching: 'Starting Chrome',
   starting: 'Loading the page',
-  rendering: 'Rendering frames',
+  rendering: 'Rendering',
   encoding: 'Encoding video',
   completed: 'Video saved',
   failed: 'Render failed',
@@ -147,7 +147,6 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
 }
 
 function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job }) {
-  const started = useRef(Date.now());
   const firstFrame = useRef<{ at: number; frames: number }>(undefined);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -165,7 +164,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   const first = firstFrame.current;
   if (job?.phase === 'rendering' && first && frames > first.frames) {
     const perFrame = (now - first.at) / (frames - first.frames);
-    remaining = `about ${formatSeconds(((total - frames) * perFrame) / 1000)} left`;
+    remaining = `~${formatSeconds(((total - frames) * perFrame) / 1000)} left`;
   }
 
   return (
@@ -176,11 +175,9 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
           ? <div style={{ width: `${fraction * 100}%` }} />
           : <div className="indeterminate" />}
       </div>
-      <p className="muted">
-        {job?.phase === 'rendering' ? `${frames} of ${total} frames · ` : ''}
-        {formatSeconds((now - started.current) / 1000)} elapsed{remaining ? ` · ${remaining}` : ''}
-      </p>
-      <p className="muted small">{describe(args)}</p>
+      {(frames > 0 || job?.phase === 'encoding') && (
+        <p className="muted">{Math.round(fraction * 100)}%{remaining ? ` · ${remaining}` : ''}</p>
+      )}
       <div className="actions">
         <button disabled={!job} onClick={() => job && void app.callServerTool({ name: 'cancel_render', arguments: { jobId: job.id } })}>Cancel</button>
       </div>
@@ -305,12 +302,6 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
       </div>
     </form>
   );
-}
-
-function describe(args: RenderArgs): string {
-  const size = args.resolution ?? `${args.width ?? 1280}×${args.height ?? 720}`;
-  const page = args.source ?? 'HTML page';
-  return `${page} · ${size} · ${args.duration ?? 10}s at ${args.fps ?? 60} fps`;
 }
 
 function formatSeconds(seconds: number): string {

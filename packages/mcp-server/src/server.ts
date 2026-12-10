@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs';
+import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
+import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
+import { z } from 'zod';
+import { cancelJob, defaultOutputDir, getJob, isFinished, startJob, waitForJob, type Job } from './jobs.js';
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+// The build copies the plugin's author-video skill here, so the skill stays the one source.
+const authoringGuide = readFileSync(new URL('./author-video.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+
+const INITIAL_WAIT_SECONDS = 20;
+const MAX_WAIT_SECONDS = 60;
+
+const instructions = `Renders web pages and HTML/CSS animations into WebM videos in the user's own Google Chrome.
+Call render_video with a URL, an HTML file path, or a complete HTML document in "html". Renders are slower than real time: when render_video returns status "running", call get_render with the jobId and waitSeconds ${MAX_WAIT_SECONDS} until it finishes, and tell the user the progress.
+Only CSS animations and Web Animations that exist once the page loads are captured; JavaScript timers, canvas, and video are frozen. Get the create_video prompt for the full guide to writing pages for rendering.`;
+
+/** MCP progress must increase within a request, so encoding counts as one step after the last frame. */
+export function progressOf(job: Job): { progress: number; total: number; message: string } {
+  const total = job.totalFrames + 1;
+  switch (job.phase) {
+    case 'rendering': return { progress: job.framesRendered, total, message: `Rendered ${job.framesRendered}/${job.totalFrames} frames` };
+    case 'encoding': return { progress: job.totalFrames, total, message: 'Encoding video' };
+    case 'completed': return { progress: total, total, message: 'Video saved' };
+    case 'queued': return { progress: 0, total, message: 'Waiting for another render to finish' };
+    default: return { progress: 0, total, message: 'Starting Chrome' };
+  }
+}
+
+function summary(job: Job): string {
+  switch (job.phase) {
+    case 'completed': return `Saved the video to ${job.output}`;
+    case 'failed': return `The render failed: ${job.error}`;
+    case 'cancelled': return 'The render was cancelled.';
+    default: return `${progressOf(job).message}. The render is still running: call get_render with jobId "${job.id}" and waitSeconds ${MAX_WAIT_SECONDS} to wait for it.`;
+  }
+}
+
+function result(job: Job): CallToolResult {
+  const warnings = job.warnings.map(warning => `\nWarning: ${warning}`).join('');
+  return {
+    content: [{ type: 'text', text: summary(job) + warnings }],
+    structuredContent: { ...job, status: isFinished(job) ? job.phase : 'running' },
+    isError: job.phase === 'failed',
+  };
+}
+
+/** Waits on the job, sending a progress notification each time the value grows. */
+async function waitWithProgress(job: Job, seconds: number, ctx: ServerContext): Promise<CallToolResult> {
+  const progressToken = ctx.mcpReq._meta?.progressToken;
+  let last = -1;
+  const notify = (current: Job) => {
+    const { progress, total, message } = progressOf(current);
+    if (progressToken === undefined || progress <= last) return;
+    last = progress;
+    void ctx.mcpReq.notify({ method: 'notifications/progress', params: { progressToken, progress, total, message } }).catch(() => {});
+  };
+  notify(job);
+  return result(await waitForJob(job.id, seconds, notify, ctx.mcpReq.signal));
+}
+
+const notFound = (jobId: string): CallToolResult => ({ content: [{ type: 'text', text: `No render with jobId "${jobId}".` }], isError: true });
+
+export function createServer(): McpServer {
+  const server = new McpServer({ name: 'chrome-video-recorder', version: pkg.version }, { instructions });
+
+  server.registerTool('render_video', {
+    title: 'Render video',
+    description: `Render a web page or HTML/CSS animation into a WebM video. Pass exactly one of source (an http(s) URL or an HTML file path) or html (a complete HTML document). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
+    inputSchema: z.object({
+      source: z.string().optional().describe('http(s) URL or path to an HTML file'),
+      html: z.string().optional().describe('A complete HTML document to render'),
+      resolution: z.enum(RESOLUTION_NAMES).optional().describe('Size preset; use instead of width and height'),
+      width: z.number().int().positive().optional().describe('Video width in pixels (default 1280)'),
+      height: z.number().int().positive().optional().describe('Video height in pixels (default 720)'),
+      duration: z.number().positive().default(10).describe('Video length in seconds, not render time'),
+      fps: z.number().int().positive().default(60).describe('Frames per second'),
+      outputDir: z.string().optional().describe('Folder to save the video in'),
+    }),
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  }, async (input, ctx) => {
+    if ((input.source === undefined) === (input.html === undefined)) {
+      return { content: [{ type: 'text', text: 'Pass exactly one of source or html.' }], isError: true };
+    }
+    if (input.resolution && (input.width || input.height)) {
+      return { content: [{ type: 'text', text: 'Pass resolution or width and height, not both.' }], isError: true };
+    }
+    return waitWithProgress(startJob(input), INITIAL_WAIT_SECONDS, ctx);
+  });
+
+  server.registerTool('get_render', {
+    title: 'Get render status',
+    description: `Return a render's phase, frames, and output path. Set waitSeconds (up to ${MAX_WAIT_SECONDS}) to wait for it to finish while receiving progress.`,
+    inputSchema: z.object({
+      jobId: z.string(),
+      waitSeconds: z.number().min(0).max(MAX_WAIT_SECONDS).default(0),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async ({ jobId, waitSeconds }, ctx) => {
+    const job = getJob(jobId);
+    return job ? waitWithProgress(job, waitSeconds, ctx) : notFound(jobId);
+  });
+
+  server.registerTool('cancel_render', {
+    title: 'Cancel render',
+    description: 'Stop a queued or running render and delete its partial files.',
+    inputSchema: z.object({ jobId: z.string() }),
+    annotations: { destructiveHint: true, idempotentHint: true },
+  }, async ({ jobId }, ctx) => {
+    const job = cancelJob(jobId);
+    if (!job) return notFound(jobId);
+    return result(await waitForJob(jobId, 10, () => {}, ctx.mcpReq.signal));
+  });
+
+  server.registerPrompt('create_video', {
+    title: 'Create a video',
+    description: 'Write an HTML/CSS animation designed for rendering, then render it into a video.',
+    argsSchema: z.object({ idea: z.string().describe('What the video should show, its size, and its length') }),
+  }, ({ idea }) => ({
+    messages: [{
+      role: 'user',
+      content: { type: 'text', text: `${authoringGuide}\nRender with the render_video tool instead of the CLI, passing the page as html.\n\nThe video to make: ${idea}` },
+    }],
+  }));
+
+  return server;
+}

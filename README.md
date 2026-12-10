@@ -117,6 +117,20 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
   scroll-driven animations, and animations created later are not synchronized.
 - No audio is recorded.
 
+## MCP server
+
+`@chrome-video-recorder/mcp` lets MCP clients such as Claude Desktop, Cursor, and VS Code render videos. Add it to your client's MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "chrome-video-recorder": { "command": "npx", "args": ["-y", "@chrome-video-recorder/mcp"] }
+  }
+}
+```
+
+It provides `render_video`, `get_render`, and `cancel_render` tools, which report render progress, and a `create_video` prompt for writing pages to render. Videos are saved to `~/Movies/Chrome Video Recorder` on macOS and `~/Videos/Chrome Video Recorder` elsewhere. Run it with `--http` to serve Streamable HTTP on port 3001 (or `$PORT`) instead of stdio.
+
 ## Agent plugin
 
 The `plugin/` folder teaches coding agents to render videos with this CLI and to write HTML/CSS pages made for rendering. It works in Claude Code, Codex, and Amp.

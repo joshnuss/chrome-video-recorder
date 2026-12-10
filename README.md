@@ -152,6 +152,10 @@ npm link
 
 The CLI lives in `packages/cli`. Run `pnpm test` or `pnpm dev` from the repository root.
 
+### Releasing
+
+Releases use [Changesets](https://changesets.dev). In a pull request that changes a published package, run `pnpm changeset` and describe the change. After it merges, GitHub Actions opens or updates a "Version Packages" pull request that bumps versions and changelogs. Merging that pull request publishes the new versions to npm.
+
 ## License
 
 MIT

@@ -238,6 +238,12 @@ importers:
 
   packages/mcp-ui:
     dependencies:
+      '@iconify-icons/lucide':
+        specifier: ^2.0.41
+        version: 2.0.41
+      '@iconify/react':
+        specifier: ^6.0.5
+        version: 6.0.5(react@19.3.1)
       '@modelcontextprotocol/ext-apps':
         specifier: ^2.0.4
         version: 2.0.4(@modelcontextprotocol/client@2.5.0)(@modelcontextprotocol/core@2.5.0)(@modelcontextprotocol/server@2.5.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -585,6 +591,17 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
+
+  '@iconify-icons/lucide@2.0.41':
+    resolution: {integrity: sha512-c89tuNXxRcMEpxjAM3fX4Mea5R0IoHqTYy85k+AUuuYxyAWst7GRYRGiO4LUXNemtbQxZdAcQN41ojxXeNZg6A==}
+
+  '@iconify/react@6.0.5':
+    resolution: {integrity: sha512-0NVoAnrV5d+yx0uDZysI7cJp8/7WItJOz0TUZknKosgNNVsGF+WLChhWrosxyCKWa8LfWrq7eXJZSUT95LKKMA==}
+    peerDependencies:
+      react: '>=18.0.0'
+
+  '@iconify/types@2.0.0':
+    resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1461,6 +1478,17 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.24)':
     dependencies:
       hono: 4.13.24
+
+  '@iconify-icons/lucide@2.0.41':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify/react@6.0.5(react@19.3.1)':
+    dependencies:
+      '@iconify/types': 2.0.0
+      react: 19.3.1
+
+  '@iconify/types@2.0.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

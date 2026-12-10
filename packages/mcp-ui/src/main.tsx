@@ -1,4 +1,8 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
+import folderOpen from '@iconify-icons/lucide/folder-open';
+import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
+// Icon data is bundled, because views can't fetch icons from Iconify's API.
+import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
 import { RESOLUTIONS, type ResolutionName } from 'chrome-video-recorder/dist/resolutions.js';
 import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -138,7 +142,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
     return (
       <main className="card">
         <h2>Render cancelled</h2>
-        <div className="actions"><button onClick={() => setEditing(true)}>Render again</button></div>
+        <div className="actions"><button onClick={() => setEditing(true)}><Icon icon={rotateCcw} />Render again</button></div>
       </main>
     );
   }
@@ -216,8 +220,8 @@ function Completed({ app, job, onEdit }: { app: App; job: Job; onEdit: () => voi
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
       <div className="actions">
-        <button className="primary" onClick={() => void reveal()}>Show in folder</button>
-        <button onClick={onEdit}>Render again</button>
+        <button className="primary" onClick={() => void reveal()}><Icon icon={folderOpen} />Show in folder</button>
+        <button onClick={onEdit}><Icon icon={rotateCcw} />Render again</button>
       </div>
     </main>
   );

@@ -1,6 +1,8 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import folderOpen from '@iconify-icons/lucide/folder-open';
 import info from '@iconify-icons/lucide/info';
+import pauseIcon from '@iconify-icons/lucide/pause';
+import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
 // Icon data is bundled, because views can't fetch icons from Iconify's API.
 import { Icon } from '@iconify/react';
@@ -200,6 +202,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
+  const [playing, setPlaying] = useState(false);
   const [scrubbed, setScrubbed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const infoRef = useRef<HTMLSpanElement>(null);
@@ -224,8 +227,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       setCurrentTime(video.currentTime);
       if (!video.paused && !video.ended) raf = requestAnimationFrame(sync);
     };
-    const onPlay = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(sync); };
-    const onStop = () => { cancelAnimationFrame(raf); setCurrentTime(video.currentTime); };
+    const onPlay = () => { setPlaying(true); cancelAnimationFrame(raf); raf = requestAnimationFrame(sync); };
+    const onStop = () => { setPlaying(false); cancelAnimationFrame(raf); setCurrentTime(video.currentTime); };
     const onSync = () => setCurrentTime(video.currentTime);
     const onMeta = () => { if (Number.isFinite(video.duration) && video.duration > 0) setVideoDuration(video.duration); };
     video.addEventListener('play', onPlay);
@@ -234,6 +237,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     video.addEventListener('seeked', onSync);
     video.addEventListener('timeupdate', onSync);
     video.addEventListener('loadedmetadata', onMeta);
+    setPlaying(!video.paused && !video.ended);
     if (!video.paused && !video.ended) raf = requestAnimationFrame(sync);
     onMeta();
     return () => {
@@ -297,6 +301,14 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const name = job.output?.split(/[/\\]/).pop();
 
   const duration = videoDuration ?? args.duration ?? 10;
+  const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
+  const aspect = (args.width ?? preset?.width ?? 1280) / (args.height ?? preset?.height ?? 720);
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) void video.play();
+    else video.pause();
+  };
   const scrubStart = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -318,23 +330,51 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const stillImage = (!preview?.video && scrubbed && preview?.thumbnails?.length
     ? preview.thumbnails[Math.min(preview.thumbnails.length - 1, Math.floor((currentTime / duration) * preview.thumbnails.length))]
     : undefined) ?? preview?.poster;
+  const hasTimeline = Boolean(preview?.thumbnails && preview.thumbnails.length > 0);
 
   return (
     <main className="card" ref={cardRef}>
       <div className="player">
         {preview?.video
-          ? <video ref={videoRef} src={preview.video} poster={preview.poster} controls autoPlay loop muted playsInline />
+          ? <video
+              ref={videoRef}
+              className={hasTimeline ? 'clickable' : undefined}
+              src={preview.video}
+              poster={preview.poster}
+              controls={!hasTimeline}
+              autoPlay
+              loop
+              muted
+              playsInline
+              onClick={hasTimeline ? togglePlay : undefined}
+            />
           : stillImage ? <img src={stillImage} alt="Preview frame of the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
       </div>
-      {preview?.thumbnails && preview.thumbnails.length > 0 && (
-        <Timeline
-          thumbnails={preview.thumbnails}
-          duration={duration}
-          currentTime={currentTime}
-          onSeek={seek}
-          onScrubStart={scrubStart}
-          onScrubEnd={scrubEnd}
-        />
+      {hasTimeline && preview?.thumbnails && (
+        <div className="scrubber">
+          {preview.video && (
+            <button
+              type="button"
+              className="play-btn"
+              aria-label={playing ? 'Pause' : 'Play'}
+              title={playing ? 'Pause' : 'Play'}
+              onClick={togglePlay}
+            >
+              <Icon icon={playing ? pauseIcon : playIcon} />
+            </button>
+          )}
+          <Timeline
+            thumbnails={preview.thumbnails}
+            aspect={aspect}
+            duration={duration}
+            currentTime={currentTime}
+            onSeek={seek}
+            onScrubStart={scrubStart}
+            onScrubEnd={scrubEnd}
+            onTogglePlay={preview.video ? togglePlay : undefined}
+          />
+          <span className="scrubber-time small muted">{formatClock(currentTime)} / {formatClock(duration)}</span>
+        </div>
       )}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
@@ -371,17 +411,32 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
 }
 
 /** A scrubbable filmstrip of evenly spaced frames under the player. */
-function Timeline({ thumbnails, duration, currentTime, onSeek, onScrubStart, onScrubEnd }: {
+function Timeline({ thumbnails, aspect, duration, currentTime, onSeek, onScrubStart, onScrubEnd, onTogglePlay }: {
   thumbnails: string[];
+  aspect: number;
   duration: number;
   currentTime: number;
   onSeek: (time: number) => void;
   onScrubStart: () => void;
   onScrubEnd: () => void;
+  onTogglePlay?: () => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const [hoverRatio, setHoverRatio] = useState<number>();
+  const [trackWidth, setTrackWidth] = useState(0);
+
+  // Adapt the visible frame count to the track width so thumbnails keep natural proportions on narrow cards.
+  useLayoutEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const measure = () => setTrackWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const ratioAt = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -433,7 +488,17 @@ function Timeline({ thumbnails, duration, currentTime, onSeek, onScrubStart, onS
     else if (event.key === 'ArrowRight') { event.preventDefault(); onSeek(currentTime + step); }
     else if (event.key === 'Home') { event.preventDefault(); onSeek(0); }
     else if (event.key === 'End') { event.preventDefault(); onSeek(duration); }
+    else if (event.key === ' ' && onTogglePlay) { event.preventDefault(); onTogglePlay(); }
   };
+
+  const slotWidth = Math.max(36, Math.min(72, Math.round(44 * aspect * 0.85)));
+  const visibleCount = trackWidth > 0
+    ? Math.max(2, Math.min(thumbnails.length, Math.round(trackWidth / slotWidth)))
+    : thumbnails.length;
+  const visibleThumbs = visibleCount >= thumbnails.length
+    ? thumbnails
+    : Array.from({ length: visibleCount }, (_, i) =>
+        thumbnails[Math.round((i * (thumbnails.length - 1)) / (visibleCount - 1))]);
 
   const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
   const badgeRatio = dragging ? progress : hoverRatio;
@@ -458,7 +523,7 @@ function Timeline({ thumbnails, duration, currentTime, onSeek, onScrubStart, onS
       onKeyDown={onKeyDown}
     >
       <div className="timeline-frames">
-        {thumbnails.map((src, index) => <img key={index} src={src} alt="" draggable={false} />)}
+        {visibleThumbs.map((src, index) => <img key={index} src={src} alt="" draggable={false} />)}
         <div className="timeline-unplayed" style={{ left: `${progress * 100}%` }} />
       </div>
       {hoverRatio !== undefined && !dragging && (
@@ -593,6 +658,11 @@ function shortenPath(path: string, max = 64): string {
 function formatSeconds(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function formatTimestamp(seconds: number): string {

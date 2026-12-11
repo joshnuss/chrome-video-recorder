@@ -47,10 +47,19 @@ export async function createPreview(file: string, duration: number): Promise<Pre
 
     await ffmpeg([
       '-i', file,
-      '-vf', `fps=${THUMBNAIL_COUNT}/${duration},${THUMBNAIL_SCALE}`,
-      '-frames:v', String(THUMBNAIL_COUNT),
+      '-vf', `fps=${THUMBNAIL_COUNT - 1}/${duration}:start_time=0:round=up,${THUMBNAIL_SCALE}`,
+      '-frames:v', String(THUMBNAIL_COUNT - 1),
       '-q:v', '6',
       join(dir, 'thumb-%02d.jpg'),
+    ]);
+    // Extract the final frame explicitly so the right edge always shows the animation's end state.
+    await ffmpeg([
+      '-sseof', `-${Math.min(1, duration)}`,
+      '-i', file,
+      '-vf', THUMBNAIL_SCALE,
+      '-update', '1',
+      '-q:v', '6',
+      join(dir, `thumb-${String(THUMBNAIL_COUNT).padStart(2, '0')}.jpg`),
     ]);
     const thumbs = (await readdir(dir)).filter(name => name.startsWith('thumb-')).sort();
     if (thumbs.length > 0) {

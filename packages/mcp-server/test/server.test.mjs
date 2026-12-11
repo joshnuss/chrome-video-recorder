@@ -77,7 +77,7 @@ test('render_video from an earlier job reuses its page and size, replacing only 
   assert.equal(missing.isError, true);
 });
 
-test('createPreview returns a poster, a preview video, and filmstrip thumbnails as data URLs', async () => {
+test('createPreview returns a poster, a preview video, and filmstrip thumbnails including the first and final frames', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cvr-preview-test-'));
   try {
     const file = join(dir, 'sample.mp4');
@@ -86,6 +86,18 @@ test('createPreview returns a poster, a preview video, and filmstrip thumbnails 
       '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x180:rate=10',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file,
     ]);
+    const exactFirst = join(dir, 'exact-first.jpg');
+    const exactLast = join(dir, 'exact-last.jpg');
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+      '-vf', "select='eq(n,0)',scale='min(192,iw)':'min(108,ih)':force_original_aspect_ratio=decrease",
+      '-vsync', '0', '-q:v', '6', exactFirst,
+    ]);
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-i', file,
+      '-vf', "select='eq(n,19)',scale='min(192,iw)':'min(108,ih)':force_original_aspect_ratio=decrease",
+      '-vsync', '0', '-q:v', '6', exactLast,
+    ]);
     const preview = await createPreview(file, 2);
     assert.match(preview.poster, /^data:image\/jpeg;base64,/);
     assert.match(preview.video, /^data:video\/webm;base64,/);
@@ -93,6 +105,9 @@ test('createPreview returns a poster, a preview video, and filmstrip thumbnails 
     for (const thumb of preview.thumbnails) {
       assert.match(thumb, /^data:image\/jpeg;base64,/);
     }
+    const { readFileSync } = await import('node:fs');
+    assert.equal(preview.thumbnails[0], `data:image/jpeg;base64,${readFileSync(exactFirst).toString('base64')}`);
+    assert.equal(preview.thumbnails[9], `data:image/jpeg;base64,${readFileSync(exactLast).toString('base64')}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

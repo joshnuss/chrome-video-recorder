@@ -1,5 +1,6 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import folderOpen from '@iconify-icons/lucide/folder-open';
+import info from '@iconify-icons/lucide/info';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
 // Icon data is bundled, because views can't fetch icons from Iconify's API.
 import { Icon } from '@iconify/react';
@@ -144,7 +145,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
     return (
       <main className="card">
         <h2>Render cancelled</h2>
-        <div className="actions"><button onClick={() => setEditing(true)}><Icon icon={rotateCcw} />Render again</button></div>
+        <div className="actions end"><button onClick={() => setEditing(true)}><Icon icon={rotateCcw} />Re-render</button></div>
       </main>
     );
   }
@@ -197,10 +198,12 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
 function Completed({ app, job, args, onEdit }: { app: App; job: Job; args: RenderArgs; onEdit: () => void }) {
   const [preview, setPreview] = useState<{ poster?: string; video?: string }>();
   const [note, setNote] = useState<string>();
+  const [showInfo, setShowInfo] = useState(false);
   useEffect(() => {
+    // A failed preview only leaves the placeholder; the video itself is still saved.
     app.callServerTool({ name: 'get_preview', arguments: { jobId: job.id } }).then(
-      result => (result.isError ? setNote(textOf(result as ToolResult)) : setPreview(result.structuredContent ?? {})),
-      (e: Error) => setNote(e.message),
+      result => setPreview(result.isError ? {} : result.structuredContent ?? {}),
+      () => setPreview({}),
     );
   }, [job.id]);
 
@@ -217,14 +220,17 @@ function Completed({ app, job, args, onEdit }: { app: App; job: Job; args: Rende
           ? <video src={preview.video} poster={preview.poster} controls autoPlay loop muted playsInline />
           : preview?.poster ? <img src={preview.poster} alt="First look at the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
       </div>
-      <h2>{name}</h2>
-      <p className="muted small">{details(job, args)}</p>
-      <p className="muted small path" title={job.output}>{job.output && shortenPath(job.output)}</p>
+      <div className="title">
+        <h2 title={job.output}>{name}</h2>
+        <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
+        <button className={`icon${showInfo ? ' on' : ''}`} title={details(job, args).join('\n')} aria-label="Video details" aria-expanded={showInfo}
+          onClick={() => setShowInfo(!showInfo)}><Icon icon={info} /></button>
+      </div>
+      {showInfo && <ul className="details small muted">{details(job, args).map(line => <li key={line}>{line}</li>)}</ul>}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
-      <div className="actions">
-        <button className="primary" onClick={() => void reveal()}><Icon icon={folderOpen} />Show in folder</button>
-        <button onClick={onEdit}><Icon icon={rotateCcw} />Render again</button>
+      <div className="actions end">
+        <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>
       </div>
     </main>
   );
@@ -249,7 +255,6 @@ function Failed({ app, message, onEdit }: { app: App; message: string; onEdit: (
 const resolutionNames = Object.keys(RESOLUTIONS) as ResolutionName[];
 
 function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSubmit: (args: RenderArgs) => void; onCancel: () => void }) {
-  const [source, setSource] = useState(initial.source ?? '');
   const [resolution, setResolution] = useState<string>(initial.resolution ?? (initial.width || initial.height ? 'custom' : '720p'));
   const preset = initial.resolution ? RESOLUTIONS[initial.resolution] : undefined;
   const [width, setWidth] = useState(initial.width ?? preset?.width ?? 1280);
@@ -260,9 +265,9 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // A new render gets a generated file name, so it never collides with the first one.
+    // Re-renders keep the same page, and get a new dated file name so they never replace the first video.
     onSubmit({
-      ...(initial.html !== undefined && !source ? { html: initial.html } : { source }),
+      ...(initial.html !== undefined ? { html: initial.html } : { source: initial.source }),
       ...(resolution === 'custom' ? { width, height } : { resolution: resolution as ResolutionName }),
       duration, fps, format,
       ...(initial.outputDir ? { outputDir: initial.outputDir } : {}),
@@ -272,12 +277,6 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
   return (
     <form className="card form" onSubmit={submit}>
       <h2>Render settings</h2>
-      <label>
-        Page
-        <input value={source} onChange={e => setSource(e.target.value)} required={initial.html === undefined}
-          placeholder="https://example.com or /path/to/page.html" />
-        {initial.html !== undefined && <span className="small">Leave empty to render the HTML page from the chat again.</span>}
-      </label>
       <label>
         Size
         <select value={resolution} onChange={e => setResolution(e.target.value)}>
@@ -291,37 +290,54 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
           <label>Height<input type="number" min={2} value={height} onChange={e => setHeight(Number(e.target.value))} /></label>
         </div>
       )}
-      <div className="row">
-        <label>Length (seconds)<input type="number" min={0.1} step={0.1} value={duration} onChange={e => setDuration(Number(e.target.value))} /></label>
-        <label>
-          Frame rate
-          <select value={fps} onChange={e => setFps(Number(e.target.value))}>
-            {[24, 30, 60].map(rate => <option key={rate} value={rate}>{rate} fps</option>)}
-          </select>
-        </label>
-        <label>
-          Format
-          <select value={format} onChange={e => setFormat(e.target.value as 'webm' | 'mp4')}>
-            <option value="webm">WebM</option>
-            <option value="mp4">MP4</option>
-          </select>
-        </label>
-      </div>
-      <div className="actions">
-        <button className="primary" type="submit">Render video</button>
+      <Slider label="Length" unit="s" min={1} max={Math.max(60, initial.duration ?? 0)} step={0.5} marks={[5, 10, 30, 60]} value={duration} onChange={setDuration} />
+      <Slider label="Frame rate" unit=" fps" min={1} max={120} step={1} marks={[30, 60, 120]} value={fps} onChange={setFps} />
+      <label>
+        Format
+        <select value={format} onChange={e => setFormat(e.target.value as 'webm' | 'mp4')}>
+          <option value="webm">WebM</option>
+          <option value="mp4">MP4</option>
+        </select>
+      </label>
+      <div className="actions apart">
         <button type="button" onClick={onCancel}>Back</button>
+        <button className="primary" type="submit">Render</button>
       </div>
     </form>
   );
 }
 
-/** The settings a finished video was rendered with, such as "360p · 640×360 · 30 fps · 5s · MP4 · Rendered in 14s". */
-function details(job: Job, args: RenderArgs): string {
+/** A thumb-friendly slider that never opens a keyboard; tapping a mark jumps to that common value. */
+function Slider({ label, unit, min, max, step, marks, value, onChange }: {
+  label: string; unit: string; min: number; max: number; step: number; marks: number[]; value: number; onChange: (value: number) => void;
+}) {
+  const at = (mark: number) => (mark - min) / (max - min);
+  return (
+    <div className="slider">
+      <div className="slider-head"><span>{label}</span><strong>{value}{unit}</strong></div>
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} />
+      <div className="marks">
+        {marks.filter(mark => mark <= max).map(mark => (
+          // The 16px thumb's center travels from 8px to (width - 8px), so marks line up with it.
+          <button key={mark} type="button" className={mark === value ? 'on' : ''} style={{ left: `calc(${at(mark) * 100}% + ${8 - at(mark) * 16}px)` }}
+            onClick={() => onChange(mark)}>{mark}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The settings and stats behind the info icon on the finished card. */
+function details(job: Job, args: RenderArgs): string[] {
   const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
   const size = `${args.width ?? preset?.width ?? 1280}×${args.height ?? preset?.height ?? 720}`;
-  const format = job.output?.split('.').pop()?.toUpperCase();
-  const took = job.startedAt && job.finishedAt ? `Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}` : undefined;
-  return [args.resolution, size, `${args.fps ?? 60} fps`, `${args.duration ?? 10}s`, format, took].filter(Boolean).join(' · ');
+  return [
+    `Size: ${args.resolution ? `${args.resolution} (${size})` : size}`,
+    `Length: ${args.duration ?? 10}s at ${args.fps ?? 60} fps`,
+    `Format: ${job.output?.split('.').pop()?.toUpperCase()}`,
+    ...(job.startedAt && job.finishedAt ? [`Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}`] : []),
+    `Folder: ${job.output?.replace(/[/\\][^/\\]*$/, '')}`,
+  ];
 }
 
 /** Shortens a long path: a long folder becomes its last folder, and a long file name loses its middle. */

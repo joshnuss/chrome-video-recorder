@@ -2,4 +2,4 @@
 "@chrome-video-recorder/mcp": minor
 ---
 
-Show a React view in MCP Apps hosts such as Claude Desktop, Cursor, and VS Code: live render progress with Cancel, an in-chat preview player with "Show in folder", a settings form to render again, and an error screen with setup help. `get_render` now follows the newest render when called without a jobId.
+Show a React view in MCP Apps hosts such as Claude Desktop, Cursor, and VS Code: live render progress with Cancel, an in-chat preview player with a Show in folder icon and render details, a Re-render form with sliders for length and frame rate, and an error screen with setup help. Videos without a filename are now named after the date and time, such as `video-2026-12-11-10-05-37.mp4`. `get_render` now follows the newest render when called without a jobId.

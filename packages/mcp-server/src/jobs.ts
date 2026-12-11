@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -58,6 +59,20 @@ export function defaultOutputDir(): string {
 }
 
 const records = new Map<string, JobRecord>();
+
+/** A free path named after the local date and time, such as video-2026-12-11-10-05-37.mp4. */
+function datedOutput(request: RenderRequest): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  const dir = request.outputDir ?? defaultOutputDir();
+  const taken = (path: string) => existsSync(path) || [...records.values()].some(r => r.job.output === path);
+  // Renders started in the same second get -2, -3, and so on.
+  for (let n = 1; ; n++) {
+    const path = join(dir, `video-${stamp}${n > 1 ? `-${n}` : ''}.${request.format ?? 'webm'}`);
+    if (!taken(path)) return path;
+  }
+}
 const queue: JobRecord[] = [];
 let running: JobRecord | undefined;
 
@@ -67,7 +82,7 @@ export function startJob(request: RenderRequest): Job {
     totalFrames: Math.max(1, Math.round(request.duration * request.fps)),
     warnings: [], createdAt: Date.now(),
     // Named up front, so the view can show where the video goes while it renders.
-    output: join(request.outputDir ?? defaultOutputDir(), request.filename ?? `${randomUUID()}.${request.format ?? 'webm'}`),
+    output: request.filename ? join(request.outputDir ?? defaultOutputDir(), request.filename) : datedOutput(request),
   };
   const record: JobRecord = { job, request, cancelRequested: false, listeners: new Set() };
   records.set(job.id, record);

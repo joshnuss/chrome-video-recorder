@@ -48,6 +48,13 @@ p { margin: 0; }
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .actions.end { justify-content: flex-end; }
+.actions.apart { justify-content: space-between; }
+.title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+button.icon { padding: 4px; border: none; background: none; color: var(--muted); }
+button.icon:hover, button.icon.on { color: var(--accent); }
+.title h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title button.icon:first-of-type { margin-left: 2px; }
+.details { margin: 0; padding: 8px 12px; list-style: none; background: var(--subtle); border-radius: var(--radius); overflow-wrap: anywhere; }
 button {
   font: inherit;
   padding: 6px 14px;
@@ -79,3 +86,14 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .header .path { min-width: 0; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
 .row label { min-width: 110px; }
+
+.slider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.slider-head { display: flex; justify-content: space-between; }
+.slider-head strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.slider input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+.marks { position: relative; height: 26px; }
+.marks button {
+  position: absolute; transform: translateX(-50%);
+  padding: 2px 6px; font-size: 12px; border: none; background: none; color: var(--muted);
+}
+.marks button.on { color: var(--accent); font-weight: 600; }

@@ -1,6 +1,6 @@
 {
   "name": "@chrome-video-recorder/mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server that renders HTML/CSS animations and web pages into video with chrome-video-recorder",
   "type": "module",
   "bin": {

@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 process.env.CHROME_VIDEO_RECORDER_CLI = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url));
 const { Client, InMemoryTransport } = await import('@modelcontextprotocol/client');
+const { createPreview } = await import('../dist/preview.js');
 const { createServer } = await import('../dist/server.js');
 
 async function connect() {
@@ -70,4 +75,25 @@ test('render_video from an earlier job reuses its page and size, replacing only 
     { source: 'http://example.com', resolution: '360p', duration: 1, fps: 2 });
   const missing = await client.callTool({ name: 'render_video', arguments: { from: 'nope' } });
   assert.equal(missing.isError, true);
+});
+
+test('createPreview returns a poster, a preview video, and filmstrip thumbnails as data URLs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cvr-preview-test-'));
+  try {
+    const file = join(dir, 'sample.mp4');
+    execFileSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x180:rate=10',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file,
+    ]);
+    const preview = await createPreview(file, 2);
+    assert.match(preview.poster, /^data:image\/jpeg;base64,/);
+    assert.match(preview.video, /^data:video\/webm;base64,/);
+    assert.equal(preview.thumbnails?.length, 10);
+    for (const thumb of preview.thumbnails) {
+      assert.match(thumb, /^data:image\/jpeg;base64,/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

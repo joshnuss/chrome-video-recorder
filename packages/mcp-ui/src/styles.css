@@ -46,6 +46,86 @@ p { margin: 0; }
 .player video, .player img { display: block; max-width: 100%; max-height: 360px; }
 .placeholder { color: #9ca3af; padding: 72px 0; font-size: 13px; }
 
+.timeline {
+  position: relative;
+  height: 44px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+.timeline:focus-visible .timeline-frames { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.timeline.dragging { cursor: grabbing; }
+.timeline-frames {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #000;
+  border: 1px solid var(--border);
+}
+.timeline-frames img {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.timeline-unplayed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  background: rgb(0 0 0 / 0.34);
+  pointer-events: none;
+}
+.timeline-hover {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: rgb(255 255 255 / 0.65);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+.timeline-playhead {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 4px rgb(0 0 0 / 0.5);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+.timeline.dragging .timeline-playhead,
+.timeline:hover .timeline-playhead {
+  background: var(--accent);
+  width: 4px;
+}
+.timeline-badge {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .actions.end { justify-content: flex-end; }
 .actions.apart { justify-content: space-between; }

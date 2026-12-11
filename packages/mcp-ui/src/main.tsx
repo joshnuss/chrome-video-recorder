@@ -6,7 +6,17 @@ import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
 import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
 import { RESOLUTIONS, type ResolutionName } from 'chrome-video-recorder/dist/resolutions.js';
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  StrictMode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
@@ -183,14 +193,19 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
 }
 
 function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit: () => void }) {
-  const [preview, setPreview] = useState<{ poster?: string; video?: string }>();
+  const [preview, setPreview] = useState<{ poster?: string; video?: string; thumbnails?: string[] }>();
   const [revealError, setNote] = useState<string>();
   const note = revealError ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   const [tipShift, setTipShift] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState<number>();
+  const [scrubbed, setScrubbed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const infoRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const wasPlayingRef = useRef(false);
 
   useEffect(() => {
     // A failed preview only leaves the placeholder; the video itself is still saved.
@@ -199,6 +214,38 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       () => setPreview({}),
     );
   }, [job.id]);
+
+  // Keep the filmstrip playhead gliding smoothly in sync with the video player.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let raf = 0;
+    const sync = () => {
+      setCurrentTime(video.currentTime);
+      if (!video.paused && !video.ended) raf = requestAnimationFrame(sync);
+    };
+    const onPlay = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(sync); };
+    const onStop = () => { cancelAnimationFrame(raf); setCurrentTime(video.currentTime); };
+    const onSync = () => setCurrentTime(video.currentTime);
+    const onMeta = () => { if (Number.isFinite(video.duration) && video.duration > 0) setVideoDuration(video.duration); };
+    video.addEventListener('play', onPlay);
+    video.addEventListener('pause', onStop);
+    video.addEventListener('ended', onStop);
+    video.addEventListener('seeked', onSync);
+    video.addEventListener('timeupdate', onSync);
+    video.addEventListener('loadedmetadata', onMeta);
+    if (!video.paused && !video.ended) raf = requestAnimationFrame(sync);
+    onMeta();
+    return () => {
+      cancelAnimationFrame(raf);
+      video.removeEventListener('play', onPlay);
+      video.removeEventListener('pause', onStop);
+      video.removeEventListener('ended', onStop);
+      video.removeEventListener('seeked', onSync);
+      video.removeEventListener('timeupdate', onSync);
+      video.removeEventListener('loadedmetadata', onMeta);
+    };
+  }, [preview?.video]);
 
   // Dismiss the floating tooltip on outside click or Escape.
   useEffect(() => {
@@ -249,13 +296,46 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   };
   const name = job.output?.split(/[/\\]/).pop();
 
+  const duration = videoDuration ?? args.duration ?? 10;
+  const scrubStart = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    wasPlayingRef.current = !video.paused && !video.ended;
+    if (wasPlayingRef.current) video.pause();
+  };
+  const seek = (time: number) => {
+    const clamped = Math.max(0, Math.min(duration, time));
+    setCurrentTime(clamped);
+    setScrubbed(true);
+    if (videoRef.current) videoRef.current.currentTime = clamped;
+  };
+  const scrubEnd = () => {
+    if (wasPlayingRef.current) {
+      wasPlayingRef.current = false;
+      void videoRef.current?.play();
+    }
+  };
+  const stillImage = (!preview?.video && scrubbed && preview?.thumbnails?.length
+    ? preview.thumbnails[Math.min(preview.thumbnails.length - 1, Math.floor((currentTime / duration) * preview.thumbnails.length))]
+    : undefined) ?? preview?.poster;
+
   return (
     <main className="card" ref={cardRef}>
       <div className="player">
         {preview?.video
-          ? <video src={preview.video} poster={preview.poster} controls autoPlay loop muted playsInline />
-          : preview?.poster ? <img src={preview.poster} alt="First look at the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
+          ? <video ref={videoRef} src={preview.video} poster={preview.poster} controls autoPlay loop muted playsInline />
+          : stillImage ? <img src={stillImage} alt="Preview frame of the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
       </div>
+      {preview?.thumbnails && preview.thumbnails.length > 0 && (
+        <Timeline
+          thumbnails={preview.thumbnails}
+          duration={duration}
+          currentTime={currentTime}
+          onSeek={seek}
+          onScrubStart={scrubStart}
+          onScrubEnd={scrubEnd}
+        />
+      )}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
         <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
@@ -287,6 +367,110 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>
       </div>
     </main>
+  );
+}
+
+/** A scrubbable filmstrip of evenly spaced frames under the player. */
+function Timeline({ thumbnails, duration, currentTime, onSeek, onScrubStart, onScrubEnd }: {
+  thumbnails: string[];
+  duration: number;
+  currentTime: number;
+  onSeek: (time: number) => void;
+  onScrubStart: () => void;
+  onScrubEnd: () => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [hoverRatio, setHoverRatio] = useState<number>();
+
+  const ratioAt = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    onScrubStart();
+    onSeek(ratioAt(event.clientX) * duration);
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const ratio = ratioAt(event.clientX);
+    if (dragging) onSeek(ratio * duration);
+    else if (event.pointerType === 'mouse') setHoverRatio(ratio);
+  };
+
+  const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setDragging(false);
+    setHoverRatio(undefined);
+    onScrubEnd();
+  };
+
+  // Clear hover if the pointer leaves the iframe or misses pointerleave after pointer capture ends.
+  useEffect(() => {
+    if (hoverRatio === undefined || dragging) return;
+    const clear = (event: PointerEvent) => {
+      const rect = trackRef.current?.getBoundingClientRect();
+      if (!rect || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+        setHoverRatio(undefined);
+      }
+    };
+    document.addEventListener('pointermove', clear);
+    return () => document.removeEventListener('pointermove', clear);
+  }, [hoverRatio !== undefined, dragging]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = Math.max(0.25, duration / 20);
+    if (event.key === 'ArrowLeft') { event.preventDefault(); onSeek(currentTime - step); }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); onSeek(currentTime + step); }
+    else if (event.key === 'Home') { event.preventDefault(); onSeek(0); }
+    else if (event.key === 'End') { event.preventDefault(); onSeek(duration); }
+  };
+
+  const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
+  const badgeRatio = dragging ? progress : hoverRatio;
+
+  return (
+    <div
+      ref={trackRef}
+      className={`timeline${dragging ? ' dragging' : ''}`}
+      role="slider"
+      tabIndex={0}
+      aria-label="Video timeline"
+      aria-valuemin={0}
+      aria-valuemax={Number(duration.toFixed(1))}
+      aria-valuenow={Number(currentTime.toFixed(1))}
+      aria-valuetext={`${formatTimestamp(currentTime)} of ${formatTimestamp(duration)}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onPointerLeave={() => setHoverRatio(undefined)}
+      onMouseLeave={() => setHoverRatio(undefined)}
+      onKeyDown={onKeyDown}
+    >
+      <div className="timeline-frames">
+        {thumbnails.map((src, index) => <img key={index} src={src} alt="" draggable={false} />)}
+        <div className="timeline-unplayed" style={{ left: `${progress * 100}%` }} />
+      </div>
+      {hoverRatio !== undefined && !dragging && (
+        <div className="timeline-hover" style={{ left: `${hoverRatio * 100}%` }} />
+      )}
+      <div className="timeline-playhead" style={{ left: `${progress * 100}%` }} />
+      {badgeRatio !== undefined && (
+        <span className="timeline-badge small" style={{ left: `clamp(24px, ${badgeRatio * 100}%, calc(100% - 24px))` }}>
+          {formatTimestamp(badgeRatio * duration)}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -409,6 +593,13 @@ function shortenPath(path: string, max = 64): string {
 function formatSeconds(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+function formatTimestamp(seconds: number): string {
+  const clamped = Math.max(0, seconds);
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs.toFixed(1)}`;
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><RenderView /></StrictMode>);

@@ -6,7 +6,7 @@ import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
 import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
 import { RESOLUTIONS, type ResolutionName } from 'chrome-video-recorder/dist/resolutions.js';
-import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
@@ -187,6 +187,11 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [revealError, setNote] = useState<string>();
   const note = revealError ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
+  const [tipShift, setTipShift] = useState(0);
+  const cardRef = useRef<HTMLElement>(null);
+  const infoRef = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     // A failed preview only leaves the placeholder; the video itself is still saved.
     app.callServerTool({ name: 'get_preview', arguments: { jobId: job.id } }).then(
@@ -195,6 +200,49 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     );
   }, [job.id]);
 
+  // Dismiss the floating tooltip on outside click or Escape.
+  useEffect(() => {
+    if (!showInfo) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!infoRef.current?.contains(event.target as Node)) setShowInfo(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowInfo(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showInfo]);
+
+  // Keep the floating tooltip inside the card edges while the caret stays centered on the icon.
+  useLayoutEffect(() => {
+    if (!showInfo || !cardRef.current || !infoRef.current || !tipRef.current) {
+      setTipShift(0);
+      return;
+    }
+    const update = () => {
+      if (!cardRef.current || !infoRef.current || !tipRef.current) return;
+      const card = cardRef.current.getBoundingClientRect();
+      const anchor = infoRef.current.getBoundingClientRect();
+      const tip = tipRef.current.getBoundingClientRect();
+      const pad = 12;
+      const center = anchor.left + anchor.width / 2;
+      const half = tip.width / 2;
+      const minLeft = card.left + pad;
+      const maxRight = card.right - pad;
+      let next = 0;
+      if (center + half > maxRight) next = maxRight - (center + half);
+      else if (center - half < minLeft) next = minLeft - (center - half);
+      setTipShift(Math.round(next));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [showInfo]);
+
   const reveal = async () => {
     const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: job.id } }) as ToolResult;
     if (result.isError) setNote(textOf(result));
@@ -202,7 +250,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const name = job.output?.split(/[/\\]/).pop();
 
   return (
-    <main className="card">
+    <main className="card" ref={cardRef}>
       <div className="player">
         {preview?.video
           ? <video src={preview.video} poster={preview.poster} controls autoPlay loop muted playsInline />
@@ -211,10 +259,28 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       <div className="title">
         <h2 title={job.output}>{name}</h2>
         <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
-        <button className={`icon${showInfo ? ' on' : ''}`} title={details(job, args).join('\n')} aria-label="Video details" aria-expanded={showInfo}
-          onClick={() => setShowInfo(!showInfo)}><Icon icon={info} /></button>
+        <span className="info-anchor" ref={infoRef}>
+          <button
+            className={`icon${showInfo ? ' on' : ''}`}
+            title={showInfo ? undefined : 'Video details'}
+            aria-label="Video details"
+            aria-expanded={showInfo}
+            onClick={() => setShowInfo(open => !open)}
+          >
+            <Icon icon={info} />
+          </button>
+          {showInfo && (
+            <div
+              ref={tipRef}
+              role="tooltip"
+              className="tooltip small"
+              style={{ '--shift': `${tipShift}px` } as CSSProperties}
+            >
+              <ul className="details">{details(job, args).map(line => <li key={line}>{line}</li>)}</ul>
+            </div>
+          )}
+        </span>
       </div>
-      {showInfo && <ul className="details small muted">{details(job, args).map(line => <li key={line}>{line}</li>)}</ul>}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
       <div className="actions end">

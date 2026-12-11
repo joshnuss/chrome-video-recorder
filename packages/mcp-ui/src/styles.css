@@ -54,7 +54,35 @@ button.icon { padding: 4px; border: none; background: none; color: var(--muted);
 button.icon:hover, button.icon.on { color: var(--accent); }
 .title h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title button.icon:first-of-type { margin-left: 2px; }
-.details { margin: 0; padding: 8px 12px; list-style: none; background: var(--subtle); border-radius: var(--radius); overflow-wrap: anywhere; }
+.info-anchor { position: relative; display: inline-flex; flex-shrink: 0; }
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(calc(-50% + var(--shift, 0px)));
+  z-index: 10;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 48px));
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22), 0 2px 6px rgb(0 0 0 / 0.12);
+}
+.tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: clamp(12px, calc(50% - var(--shift, 0px)), calc(100% - 12px));
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.details { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 button {
   font: inherit;
   padding: 6px 14px;

@@ -1,0 +1,29 @@
+{
+  "name": "@chrome-video-recorder/mcp-ui",
+  "private": true,
+  "version": "0.0.0",
+  "description": "React view that @chrome-video-recorder/mcp shows inside MCP Apps hosts",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit",
+    "dev": "vite build --watch"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@iconify-icons/lucide": "^2.0.41",
+    "@iconify/react": "^6.0.5",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "chrome-video-recorder": "workspace:^",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

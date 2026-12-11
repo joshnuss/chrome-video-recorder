@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ export interface Job {
   phase: Phase;
   framesRendered: number;
   totalFrames: number;
+  /** Where the video is saved; set when the job starts. */
   output?: string;
   error?: string;
   warnings: string[];
@@ -57,6 +59,20 @@ export function defaultOutputDir(): string {
 }
 
 const records = new Map<string, JobRecord>();
+
+/** A free path named after the local date and time, such as video-2026-12-11-10-05-37.mp4. */
+function datedOutput(request: RenderRequest): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  const dir = request.outputDir ?? defaultOutputDir();
+  const taken = (path: string) => existsSync(path) || [...records.values()].some(r => r.job.output === path);
+  // Renders started in the same second get -2, -3, and so on.
+  for (let n = 1; ; n++) {
+    const path = join(dir, `video-${stamp}${n > 1 ? `-${n}` : ''}.${request.format ?? 'webm'}`);
+    if (!taken(path)) return path;
+  }
+}
 const queue: JobRecord[] = [];
 let running: JobRecord | undefined;
 
@@ -65,6 +81,8 @@ export function startJob(request: RenderRequest): Job {
     id: randomUUID(), phase: 'queued', framesRendered: 0,
     totalFrames: Math.max(1, Math.round(request.duration * request.fps)),
     warnings: [], createdAt: Date.now(),
+    // Named up front, so the view can show where the video goes while it renders.
+    output: request.filename ? join(request.outputDir ?? defaultOutputDir(), request.filename) : datedOutput(request),
   };
   const record: JobRecord = { job, request, cancelRequested: false, listeners: new Set() };
   records.set(job.id, record);
@@ -75,6 +93,11 @@ export function startJob(request: RenderRequest): Job {
 }
 
 export const getJob = (id: string) => records.get(id)?.job;
+
+export const getRequest = (id: string) => records.get(id)?.request;
+
+/** The most recently started job. Maps keep insertion order. */
+export const newestJob = () => [...records.values()].at(-1)?.job;
 
 export function cancelJob(id: string): Job | undefined {
   const record = records.get(id);
@@ -143,14 +166,13 @@ async function runNext(): Promise<void> {
   }
 }
 
-function cliArgs({ request }: JobRecord, source: string): string[] {
+function cliArgs({ job, request }: JobRecord, source: string): string[] {
   const size = request.resolution
     ? ['--resolution', request.resolution]
     : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
   return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
-    // A filename makes -o an exact file whose extension sets the format; otherwise --format applies.
-    '-o', join(request.outputDir ?? defaultOutputDir(), request.filename ?? ''),
-    ...(request.format && !request.filename ? ['--format', request.format] : []),
+    // An -o ending in .webm or .mp4 is an exact file whose extension sets the format.
+    '-o', job.output!,
     ...(request.overwrite ? ['--overwrite'] : []), '--json-progress'];
 }
 

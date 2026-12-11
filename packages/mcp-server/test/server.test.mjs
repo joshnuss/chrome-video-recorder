@@ -45,3 +45,29 @@ test('rejects both source and html', async () => {
   const result = await client.callTool({ name: 'render_video', arguments: { source: 'x', html: '<p>', duration: 1 } });
   assert.equal(result.isError, true);
 });
+
+test('render_video opens the view, and the view-only tools stay hidden from the model', async () => {
+  const client = await connect();
+  const { tools } = await client.listTools();
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
+  const uri = byName.render_video._meta.ui.resourceUri;
+  assert.equal(uri, 'ui://chrome-video-recorder/render.html');
+  assert.deepEqual(byName.get_preview._meta.ui.visibility, ['app']);
+  assert.deepEqual(byName.reveal_output._meta.ui.visibility, ['app']);
+  const { contents } = await client.readResource({ uri });
+  assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
+  assert.match(contents[0].text, /<div id="root">/);
+});
+
+test('render_video from an earlier job reuses its page and size, replacing only the settings passed', async () => {
+  const client = await connect();
+  const first = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com', resolution: '360p', duration: 1, fps: 3 } });
+  const again = await client.callTool({ name: 'render_video', arguments: { from: first.structuredContent.id, fps: 2 } });
+  assert.equal(again.structuredContent.status, 'completed');
+  assert.notEqual(again.structuredContent.id, first.structuredContent.id);
+  assert.deepEqual(
+    { source: again.structuredContent.settings.source, resolution: again.structuredContent.settings.resolution, duration: again.structuredContent.settings.duration, fps: again.structuredContent.settings.fps },
+    { source: 'http://example.com', resolution: '360p', duration: 1, fps: 2 });
+  const missing = await client.callTool({ name: 'render_video', arguments: { from: 'nope' } });
+  assert.equal(missing.isError, true);
+});

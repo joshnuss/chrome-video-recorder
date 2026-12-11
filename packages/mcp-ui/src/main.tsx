@@ -32,6 +32,8 @@ interface Job {
   output?: string;
   error?: string;
   warnings: string[];
+  /** The settings the server used, without the HTML; a re-render's input holds only what changed. */
+  settings?: RenderArgs;
   startedAt?: number;
   finishedAt?: number;
 }
@@ -77,35 +79,22 @@ function RenderView() {
 }
 
 function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: RenderArgs; initialResult?: ToolResult }) {
-  const [args, setArgs] = useState(initialArgs);
-  // A render the view started itself, rather than the model's render_video call.
-  const [ownCall, setOwnCall] = useState<Promise<ToolResult>>();
   const [job, setJob] = useState<Job>();
-  const [jobId, setJobId] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [editing, setEditing] = useState(false);
-
-  const settle = (toolResult: ToolResult) => {
-    const settled = jobOf(toolResult);
-    if (settled) {
-      setJobId(settled.id);
-      setJob(settled);
-    } else if (toolResult.isError) {
-      setFailure(textOf(toolResult));
-    }
-  };
-
-  useEffect(() => { if (initialResult && !ownCall) settle(initialResult); }, [initialResult]);
+  const [note, setNote] = useState<string>();
+  const args = job?.settings ?? initialArgs;
 
   useEffect(() => {
-    if (!ownCall) return;
-    let current = true;
-    ownCall.then(toolResult => current && settle(toolResult), (e: Error) => current && setFailure(e.message));
-    return () => { current = false; };
-  }, [ownCall]);
+    if (!initialResult) return;
+    const settled = jobOf(initialResult);
+    if (settled) setJob(settled);
+    else if (initialResult.isError) setFailure(textOf(initialResult));
+  }, [initialResult]);
 
   // MCP Apps hosts don't pass progress notifications to views, so the view polls once a second.
   // render_video's jobId arrives only when that call returns, so until then it follows the newest unfinished job.
+  const jobId = job?.id;
   const polling = !failure && !finished(job);
   useEffect(() => {
     if (!polling) return;
@@ -123,33 +112,31 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
     return () => clearInterval(timer);
   }, [app, jobId, polling]);
 
-  // Tell the model about renders the user started from the view; it already sees its own call's result.
-  useEffect(() => {
-    if (ownCall && job?.phase === 'completed') {
-      void app.updateModelContext({ content: [{ type: 'text', text: `The user re-rendered the video from the view with ${JSON.stringify({ ...args, html: args.html ? '(same HTML)' : undefined })}. It was saved to ${job.output}.` }] });
-    }
-  }, [job?.phase]);
-
-  const start = (next: RenderArgs) => {
-    setArgs(next);
-    setJob(undefined);
-    setJobId(undefined);
-    setFailure(undefined);
+  // A re-render is a new render_video call from the model, so it gets its own card and this video stays in the chat.
+  const rerender = async (settings: RenderArgs) => {
     setEditing(false);
-    setOwnCall(app.callServerTool({ name: 'render_video', arguments: { ...next } }) as Promise<ToolResult>);
+    const text = `Render this video again: call render_video with ${JSON.stringify({ from: jobId, ...settings })}.`;
+    try {
+      const { isError } = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+      setNote(isError ? 'This app could not start a new render. Ask for one in the chat.' : 'A new render will appear below.');
+    } catch {
+      setNote('This app could not start a new render. Ask for one in the chat.');
+    }
   };
+  const edit = jobId ? () => { setNote(undefined); setEditing(true); } : undefined;
 
-  if (editing) return <RenderForm initial={args} onSubmit={start} onCancel={() => setEditing(false)} />;
-  if (failure || job?.phase === 'failed') return <Failed app={app} message={failure ?? job?.error ?? 'The render failed.'} onEdit={() => setEditing(true)} />;
+  if (editing) return <RenderForm initial={args} onSubmit={rerender} onCancel={() => setEditing(false)} />;
+  if (failure || job?.phase === 'failed') return <Failed app={app} message={failure ?? job?.error ?? 'The render failed.'} note={note} onEdit={edit} />;
   if (job?.phase === 'cancelled') {
     return (
       <main className="card">
         <h2>Render cancelled</h2>
-        <div className="actions end"><button onClick={() => setEditing(true)}><Icon icon={rotateCcw} />Re-render</button></div>
+        {note && <p className="muted small">{note}</p>}
+        <div className="actions end"><button onClick={edit}><Icon icon={rotateCcw} />Re-render</button></div>
       </main>
     );
   }
-  if (job?.phase === 'completed') return <Completed app={app} job={job} args={args} onEdit={() => setEditing(true)} />;
+  if (job?.phase === 'completed') return <Completed app={app} job={job} args={args} note={note} onEdit={edit!} />;
   return <Progress app={app} args={args} job={job} />;
 }
 
@@ -195,9 +182,10 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   );
 }
 
-function Completed({ app, job, args, onEdit }: { app: App; job: Job; args: RenderArgs; onEdit: () => void }) {
+function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit: () => void }) {
   const [preview, setPreview] = useState<{ poster?: string; video?: string }>();
-  const [note, setNote] = useState<string>();
+  const [revealError, setNote] = useState<string>();
+  const note = revealError ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   useEffect(() => {
     // A failed preview only leaves the placeholder; the video itself is still saved.
@@ -236,7 +224,7 @@ function Completed({ app, job, args, onEdit }: { app: App; job: Job; args: Rende
   );
 }
 
-function Failed({ app, message, onEdit }: { app: App; message: string; onEdit: () => void }) {
+function Failed({ app, message, note, onEdit }: { app: App; message: string; note?: string; onEdit?: () => void }) {
   // Playwright appends a debugging call log that means nothing to most users.
   message = message.split(/\n\s*Call log:/)[0];
   const needsSetup = /chrome is required|ffmpeg/i.test(message);
@@ -244,9 +232,10 @@ function Failed({ app, message, onEdit }: { app: App; message: string; onEdit: (
     <main className="card">
       <h2>Render failed</h2>
       <p className="error">{message}</p>
+      {note && <p className="muted small">{note}</p>}
       <div className="actions">
         {needsSetup && <button className="primary" onClick={() => void app.openLink({ url: SETUP_URL })}>Setup instructions</button>}
-        <button onClick={onEdit}>Edit and retry</button>
+        {onEdit && <button onClick={onEdit}>Edit and retry</button>}
       </div>
     </main>
   );
@@ -265,12 +254,10 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // Re-renders keep the same page, and get a new dated file name so they never replace the first video.
+    // The server reuses the earlier render's page and folder, and gives the video a new dated name.
     onSubmit({
-      ...(initial.html !== undefined ? { html: initial.html } : { source: initial.source }),
       ...(resolution === 'custom' ? { width, height } : { resolution: resolution as ResolutionName }),
       duration, fps, format,
-      ...(initial.outputDir ? { outputDir: initial.outputDir } : {}),
     });
   };
 

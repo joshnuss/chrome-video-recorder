@@ -43,11 +43,19 @@ function summary(job: Job): string {
   }
 }
 
+/** The settings a render used, without its HTML, which can be long. */
+function settingsOf(jobId: string) {
+  const request = getRequest(jobId);
+  if (!request) return undefined;
+  const { html, ...settings } = request;
+  return { ...settings, page: html === undefined ? settings.source : 'HTML from the chat' };
+}
+
 function result(job: Job): CallToolResult {
   const warnings = job.warnings.map(warning => `\nWarning: ${warning}`).join('');
   return {
     content: [{ type: 'text', text: summary(job) + warnings }],
-    structuredContent: { ...job, status: isFinished(job) ? job.phase : 'running' },
+    structuredContent: { ...job, status: isFinished(job) ? job.phase : 'running', settings: settingsOf(job.id) },
     isError: job.phase === 'failed',
   };
 }
@@ -79,15 +87,16 @@ export function createServer(): McpServer {
   registerAppTool(server, 'render_video', {
     title: 'Render video',
     _meta: { ui: { resourceUri: VIEW_URI } },
-    description: `Render a web page or HTML/CSS animation into a WebM or MP4 video. Pass exactly one of source (an http(s) URL or an HTML file path) or html (a complete HTML document). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
+    description: `Render a web page or HTML/CSS animation into a WebM or MP4 video. Pass exactly one of source (an http(s) URL or an HTML file path), html (a complete HTML document), or from (an earlier jobId to render again with the settings you pass). Waits up to ${INITIAL_WAIT_SECONDS} seconds, then returns the video path or a running jobId for get_render. Videos are saved to ${defaultOutputDir()} unless outputDir is set.`,
     inputSchema: z.object({
       source: z.string().optional().describe('http(s) URL or path to an HTML file'),
       html: z.string().optional().describe('A complete HTML document to render'),
+      from: z.string().optional().describe('jobId of an earlier render to render again. Its page and settings are reused; settings passed here replace them'),
       resolution: z.enum(RESOLUTION_NAMES).optional().describe('Size preset; use instead of width and height'),
       width: z.number().int().positive().optional().describe('Video width in pixels (default 1280)'),
       height: z.number().int().positive().optional().describe('Video height in pixels (default 720)'),
-      duration: z.number().positive().default(10).describe('Video length in seconds, not render time'),
-      fps: z.number().int().positive().default(60).describe('Frames per second'),
+      duration: z.number().positive().optional().describe('Video length in seconds, not render time (default 10)'),
+      fps: z.number().int().positive().optional().describe('Frames per second (default 60)'),
       outputDir: z.string().optional().describe('Folder to save the video in'),
       filename: z.string().regex(/^[^/\\]+\.(webm|mp4)$/i).optional().describe('File name ending in .mp4 or .webm; the extension sets the format. Default: a generated name'),
       format: z.enum(['webm', 'mp4']).optional().describe('Video format when no filename is given (default webm). Use mp4 for QuickTime, phones, and social uploads'),
@@ -95,16 +104,28 @@ export function createServer(): McpServer {
     }),
     annotations: { readOnlyHint: false, openWorldHint: true },
   }, async (input, ctx) => {
-    if ((input.source === undefined) === (input.html === undefined)) {
-      return { content: [{ type: 'text', text: 'Pass exactly one of source or html.' }], isError: true };
+    const { from, ...given } = input;
+    const base = from === undefined ? undefined : getRequest(from);
+    if (from !== undefined && !base) return notFound(from);
+    if ([given.source, given.html, base].filter(value => value !== undefined).length !== 1) {
+      return { content: [{ type: 'text', text: 'Pass exactly one of source, html, or from.' }], isError: true };
     }
-    if (input.filename && input.format && !input.filename.toLowerCase().endsWith(`.${input.format}`)) {
+    if (given.filename && given.format && !given.filename.toLowerCase().endsWith(`.${given.format}`)) {
       return { content: [{ type: 'text', text: 'The filename extension and format disagree; pass one or make them match.' }], isError: true };
     }
-    if (input.resolution && (input.width || input.height)) {
+    if (given.resolution && (given.width || given.height)) {
       return { content: [{ type: 'text', text: 'Pass resolution or width and height, not both.' }], isError: true };
     }
-    return waitWithProgress(startJob(input), INITIAL_WAIT_SECONDS, ctx);
+    // A re-render keeps the earlier page, size, and folder, but always gets a new file name.
+    const sizeGiven = given.resolution !== undefined || given.width !== undefined || given.height !== undefined;
+    const request = {
+      ...(base && { source: base.source, html: base.html, outputDir: base.outputDir, format: base.format }),
+      ...(base && !sizeGiven && { resolution: base.resolution, width: base.width, height: base.height }),
+      ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)),
+      duration: given.duration ?? base?.duration ?? 10,
+      fps: given.fps ?? base?.fps ?? 60,
+    };
+    return waitWithProgress(startJob(request), INITIAL_WAIT_SECONDS, ctx);
   });
 
   server.registerTool('get_render', {

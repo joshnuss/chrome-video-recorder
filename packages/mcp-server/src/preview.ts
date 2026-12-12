@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -8,10 +8,14 @@ const MAX_PREVIEW_BYTES = 4_000_000;
 const MAX_BITRATE = 1_500_000;
 const MIN_BITRATE = 150_000;
 const SCALE = "scale='min(854,iw)':'min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+const THUMBNAIL_COUNT = 10;
+const THUMBNAIL_SCALE = "scale='min(192,iw)':'min(108,ih)':force_original_aspect_ratio=decrease";
 
 export interface Preview {
   poster?: string;
   video?: string;
+  /** Evenly spaced frames across the video as JPEG data URLs, for the timeline scrubber. */
+  thumbnails?: string[];
 }
 
 function ffmpeg(args: string[]): Promise<void> {
@@ -40,6 +44,27 @@ export async function createPreview(file: string, duration: number): Promise<Pre
     const poster = join(dir, 'poster.jpg');
     await ffmpeg(['-ss', String(duration / 2), '-i', file, '-frames:v', '1', '-vf', SCALE, '-q:v', '3', poster]);
     preview.poster = await dataUrl(poster, 'image/jpeg');
+
+    await ffmpeg([
+      '-i', file,
+      '-vf', `fps=${THUMBNAIL_COUNT - 1}/${duration}:start_time=0:round=up,${THUMBNAIL_SCALE}`,
+      '-frames:v', String(THUMBNAIL_COUNT - 1),
+      '-q:v', '6',
+      join(dir, 'thumb-%02d.jpg'),
+    ]);
+    // Extract the final frame explicitly so the right edge always shows the animation's end state.
+    await ffmpeg([
+      '-sseof', `-${Math.min(1, duration)}`,
+      '-i', file,
+      '-vf', THUMBNAIL_SCALE,
+      '-update', '1',
+      '-q:v', '6',
+      join(dir, `thumb-${String(THUMBNAIL_COUNT).padStart(2, '0')}.jpg`),
+    ]);
+    const thumbs = (await readdir(dir)).filter(name => name.startsWith('thumb-')).sort();
+    if (thumbs.length > 0) {
+      preview.thumbnails = await Promise.all(thumbs.map(name => dataUrl(join(dir, name), 'image/jpeg')));
+    }
 
     const bitrate = Math.min(MAX_BITRATE, Math.floor((MAX_PREVIEW_BYTES * 8 * 0.85) / duration));
     if (bitrate >= MIN_BITRATE) {

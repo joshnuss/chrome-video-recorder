@@ -42,9 +42,141 @@ p { margin: 0; }
 .bar > .indeterminate { width: 30%; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
-.player { border-radius: var(--radius); overflow: hidden; background: #000; display: flex; justify-content: center; }
+.player { position: relative; border-radius: var(--radius); overflow: hidden; background: #000; display: flex; justify-content: center; }
 .player video, .player img { display: block; max-width: 100%; max-height: 360px; }
+.player video.clickable { cursor: pointer; }
 .placeholder { color: #9ca3af; padding: 72px 0; font-size: 13px; }
+
+button.player-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background: rgb(0 0 0 / 0.58);
+  color: #fff;
+  backdrop-filter: blur(4px);
+  justify-content: center;
+  z-index: 2;
+  transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+button.player-play svg { width: 22px; height: 22px; }
+button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-color: rgb(255 255 255 / 0.55); transform: translate(-50%, -50%) scale(1.06); }
+.player.playing button.player-play { opacity: 0; }
+.player.playing:hover button.player-play,
+.player.playing button.player-play:focus-visible { opacity: 1; }
+
+.player-time {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  backdrop-filter: blur(4px);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.timeline {
+  position: relative;
+  height: 44px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+.timeline:focus-visible .timeline-frames { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.timeline.dragging { cursor: grabbing; }
+.timeline-frames {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #000;
+  border: 1px solid var(--border);
+}
+.timeline-frames img {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.timeline-unplayed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  background: rgb(0 0 0 / 0.34);
+  pointer-events: none;
+}
+.timeline-hover {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: rgb(255 255 255 / 0.65);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+.timeline-playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 3px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 4px rgb(0 0 0 / 0.5);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+.timeline-playhead::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 11px;
+  height: 8px;
+  border-radius: 4px;
+  background: inherit;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+  transform: translateX(-50%);
+}
+.timeline.dragging .timeline-playhead,
+.timeline:hover .timeline-playhead {
+  background: var(--accent);
+  width: 4px;
+}
+.timeline-badge {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .actions.end { justify-content: flex-end; }

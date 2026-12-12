@@ -334,7 +334,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
 
   return (
     <main className="card" ref={cardRef}>
-      <div className="player">
+      <div className={`player${hasTimeline && preview?.video ? (playing ? ' playing' : ' paused') : ''}`}>
         {preview?.video
           ? <video
               ref={videoRef}
@@ -349,32 +349,32 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
               onClick={hasTimeline ? togglePlay : undefined}
             />
           : stillImage ? <img src={stillImage} alt="Preview frame of the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
+        {hasTimeline && preview?.video && (
+          <button
+            type="button"
+            className="player-play"
+            aria-label={playing ? 'Pause' : 'Play'}
+            title={playing ? 'Pause' : 'Play'}
+            onClick={togglePlay}
+          >
+            <Icon icon={playing ? pauseIcon : playIcon} />
+          </button>
+        )}
+        {hasTimeline && (
+          <span className="player-time small">{formatClock(currentTime)} / {formatClock(duration)}</span>
+        )}
       </div>
       {hasTimeline && preview?.thumbnails && (
-        <div className="scrubber">
-          {preview.video && (
-            <button
-              type="button"
-              className="play-btn"
-              aria-label={playing ? 'Pause' : 'Play'}
-              title={playing ? 'Pause' : 'Play'}
-              onClick={togglePlay}
-            >
-              <Icon icon={playing ? pauseIcon : playIcon} />
-            </button>
-          )}
-          <Timeline
-            thumbnails={preview.thumbnails}
-            aspect={aspect}
-            duration={duration}
-            currentTime={currentTime}
-            onSeek={seek}
-            onScrubStart={scrubStart}
-            onScrubEnd={scrubEnd}
-            onTogglePlay={preview.video ? togglePlay : undefined}
-          />
-          <span className="scrubber-time small muted">{formatClock(currentTime)} / {formatClock(duration)}</span>
-        </div>
+        <Timeline
+          thumbnails={preview.thumbnails}
+          aspect={aspect}
+          duration={duration}
+          currentTime={currentTime}
+          onSeek={seek}
+          onScrubStart={scrubStart}
+          onScrubEnd={scrubEnd}
+          onTogglePlay={preview.video ? togglePlay : undefined}
+        />
       )}
       <div className="title">
         <h2 title={job.output}>{name}</h2>

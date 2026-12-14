@@ -75,20 +75,49 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
 .player.playing:hover button.player-play,
 .player.playing button.player-play:focus-visible { opacity: 1; }
 
-.player-time {
+.player-controls {
   position: absolute;
   right: 8px;
   bottom: 8px;
-  padding: 2px 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 2;
+}
+.player-controls select, .player-time {
+  padding: 5px 7px;
   border-radius: 5px;
   background: rgb(0 0 0 / 0.62);
   color: #fff;
   backdrop-filter: blur(4px);
+}
+.player-controls select {
+  pointer-events: auto;
+  cursor: pointer;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  color-scheme: dark;
+}
+.player-controls select:hover { background: rgb(0 0 0 / 0.85); }
+@supports (appearance: base-select) {
+  .player-controls select, .player-controls select::picker(select) { appearance: base-select; }
+  .player-controls select::picker(select) {
+    padding: 4px;
+    border: 1px solid rgb(255 255 255 / 0.2);
+    border-radius: 9px;
+    background: rgb(24 24 24 / 0.96);
+    color: white;
+    font-size: 13px;
+  }
+  .player-controls option { padding: 6px 12px; border-radius: 5px; }
+  .player-controls option:hover, .player-controls option:focus-visible { background: rgb(255 255 255 / 0.15); }
+}
+.player-time {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
-  z-index: 2;
 }
 
 .timeline {

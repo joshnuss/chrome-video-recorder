@@ -201,6 +201,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const infoRef = useRef<HTMLSpanElement>(null);
@@ -320,16 +321,20 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   }, [app, job.id, useFrames]);
 
   useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [video, speed]);
+
+  useEffect(() => {
     if (!playing || !frames) return;
     let last = performance.now();
     const timer = setInterval(() => {
       const now = performance.now();
       const elapsed = (now - last) / 1000;
       last = now;
-      setCurrentTime(time => (time + elapsed) % duration);
+      setCurrentTime(time => (time + elapsed * speed) % duration);
     }, 1000 / 30);
     return () => clearInterval(timer);
-  }, [playing, frames, duration]);
+  }, [playing, frames, duration, speed]);
 
   const playbackFailed = () => {
     setPlaying(false);
@@ -400,7 +405,16 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           </button>
         )}
         {hasTimeline && (
-          <span className="player-time small">{formatClock(currentTime)} / {formatClock(duration)}</span>
+          <div className="player-controls small">
+            {playable && (
+              <select aria-label="Playback speed" title="Playback speed" value={speed} onChange={event => setSpeed(Number(event.target.value))}>
+                {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => (
+                  <option key={rate} value={rate}>{rate}×</option>
+                ))}
+              </select>
+            )}
+            <span className="player-time">{formatClock(currentTime)} / {formatClock(duration)}</span>
+          </div>
         )}
       </div>
       {hasTimeline && preview?.thumbnails && (

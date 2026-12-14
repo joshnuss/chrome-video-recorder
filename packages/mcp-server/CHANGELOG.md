@@ -1,5 +1,17 @@
 # @chrome-video-recorder/mcp
 
+## 0.2.1
+
+### Patch Changes
+
+- b39d5fa: Start the render card sooner, prefer H.264 previews, and let users drag the playhead or hover to seek while paused.
+- 516fdf4: Restore completed previews after a restart, stream the original video over loopback for local clients, and play sampled frames where the host blocks video.
+- d753a65: Select the rendered video in Linux file managers and show a usable path if opening the folder fails.
+- 658598a: Report captured frames by elapsed time rather than video seconds. Show measured progress during capture and an activity indicator while encoding.
+- 632211b: Keep the playhead still on hover. Click or drag to seek, or hold Ctrl while moving over the paused timeline.
+- Updated dependencies [658598a]
+  - chrome-video-recorder@0.3.1
+
 ## 0.2.0
 
 ### Minor Changes

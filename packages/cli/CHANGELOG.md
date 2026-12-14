@@ -1,5 +1,11 @@
 # chrome-video-recorder
 
+## 0.3.1
+
+### Patch Changes
+
+- 658598a: Report captured frames by elapsed time rather than video seconds. Show measured progress during capture and an activity indicator while encoding.
+
 ## 0.3.0
 
 ### Minor Changes

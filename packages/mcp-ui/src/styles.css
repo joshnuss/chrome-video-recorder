@@ -38,7 +38,7 @@ p { margin: 0; }
 .path { font-family: var(--font-mono, ui-monospace, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .bar { height: 8px; border-radius: 4px; background: var(--subtle); overflow: hidden; }
-.bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.4s ease; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.3s linear; }
 .bar > .indeterminate { width: 30%; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 .stage::after { content: '...'; display: inline-block; }

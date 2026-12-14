@@ -164,6 +164,7 @@ async function captureFrames(
 ): Promise<number> {
   const { frames: frameCount, fps } = options;
   const started = performance.now();
+  let lastUpdate = started;
   for (let frame = 0; frame < frameCount; frame++) {
     signal?.throwIfAborted();
     await animations.evaluate((animations, timeMs) => {
@@ -175,7 +176,10 @@ async function captureFrames(
       path: join(framesDirectory, `frame-${String(frame).padStart(8, '0')}.png`),
       type: 'png', animations: 'allow', caret: 'hide',
     });
-    if ((frame + 1) % fps === 0 || frame + 1 === frameCount) {
+    // A second of video can take many seconds to capture, especially at high frame rates.
+    const now = performance.now();
+    if (frame === 0 || now - lastUpdate >= 200 || frame + 1 === frameCount) {
+      lastUpdate = now;
       // The queue worker parses this message to report progress.
       log(`Rendered ${frame + 1}/${frameCount} frames`, {
         type: 'progress', phase: 'rendering', framesRendered: frame + 1, totalFrames: frameCount,

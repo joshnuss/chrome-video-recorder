@@ -469,7 +469,7 @@ function Timeline({ thumbnails, aspect, duration, currentTime, playing, onSeek, 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dragging || event.pointerType !== 'mouse') return;
     const ratio = ratioAt(event.clientX);
-    if (!playing) onSeek(ratio * duration);
+    if (!playing && event.ctrlKey) onSeek(ratio * duration);
     setHoverRatio(ratio);
   };
 

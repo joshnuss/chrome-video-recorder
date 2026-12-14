@@ -41,6 +41,11 @@ p { margin: 0; }
 .bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.4s ease; }
 .bar > .indeterminate { width: 30%; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.stage::after { content: '...'; display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .stage::after { animation: dots 1.2s steps(3, end) infinite; }
+  @keyframes dots { from { clip-path: inset(0 67% 0 0); } to { clip-path: inset(0 -33% 0 0); } }
+}
 
 .player { position: relative; border-radius: var(--radius); overflow: hidden; background: #000; display: flex; justify-content: center; }
 .player video, .player img { display: block; max-width: 100%; max-height: 360px; }
@@ -141,9 +146,15 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   background: #fff;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 4px rgb(0 0 0 / 0.5);
   transform: translateX(-50%);
-  pointer-events: none;
+  cursor: grab;
   z-index: 3;
 }
+.timeline-playhead::after {
+  content: '';
+  position: absolute;
+  inset: -8px -12px 0;
+}
+.timeline.dragging .timeline-playhead { cursor: grabbing; }
 .timeline-playhead::before {
   content: '';
   position: absolute;

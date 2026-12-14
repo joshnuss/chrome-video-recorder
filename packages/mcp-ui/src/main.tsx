@@ -11,6 +11,7 @@ import { RESOLUTIONS, type ResolutionName } from 'chrome-video-recorder/dist/res
 import {
   StrictMode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -62,11 +63,11 @@ const jobOf = (result: ToolResult) => (result.structuredContent?.id ? result.str
 const textOf = (result: ToolResult) => result.content?.find(block => block.type === 'text')?.text ?? 'Something went wrong.';
 
 const phaseLabels: Record<Job['phase'], string> = {
-  queued: 'Waiting for another render to finish',
-  launching: 'Starting Chrome',
-  starting: 'Loading the page',
+  queued: 'Queued',
+  launching: 'Starting',
+  starting: 'Loading',
   rendering: 'Rendering',
-  encoding: 'Encoding video',
+  encoding: 'Encoding',
   completed: 'Video saved',
   failed: 'Render failed',
   cancelled: 'Render cancelled',
@@ -86,8 +87,8 @@ function RenderView() {
   useHostStyles(app, app?.getHostContext());
 
   if (error) return <main className="card"><p className="error">{error.message}</p></main>;
-  if (!app || !args) return <main className="card"><p className="muted">Waiting for the render…</p></main>;
-  return <Render app={app} initialArgs={args} initialResult={result} />;
+  if (!app || (!args && !result)) return <main className="card"><h2 className="stage">Connecting</h2></main>;
+  return <Render app={app} initialArgs={args ?? {}} initialResult={result} />;
 }
 
 function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: RenderArgs; initialResult?: ToolResult }) {
@@ -110,18 +111,17 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
   const polling = !failure && !finished(job);
   useEffect(() => {
     if (!polling) return;
-    let busy = false;
-    const timer = setInterval(async () => {
-      if (busy) return;
-      busy = true;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       try {
         const latest = jobOf(await app.callServerTool({ name: 'get_render', arguments: jobId ? { jobId } : {} }) as ToolResult);
-        if (latest && (jobId || !finished(latest))) setJob(latest);
-      } catch { /* the next poll retries */ } finally {
-        busy = false;
-      }
-    }, 1000);
-    return () => clearInterval(timer);
+        if (!stopped && latest && (jobId || !finished(latest))) setJob(latest);
+      } catch { /* the next poll retries */ }
+      if (!stopped) timer = setTimeout(poll, 1000);
+    };
+    timer = setTimeout(poll, jobId ? 0 : 1000);
+    return () => { stopped = true; clearTimeout(timer); };
   }, [app, jobId, polling]);
 
   // A re-render is a new render_video call from the model, so it gets its own card and this video stays in the chat.
@@ -176,7 +176,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   return (
     <main className="card">
       <div className="header">
-        <h2>{phaseLabels[job?.phase ?? 'launching']}</h2>
+        <h2 className="stage">{phaseLabels[job?.phase ?? 'launching']}</h2>
         {job?.output && <p className="muted small path" title={job.output}>{shortenPath(job.output, 48)}</p>}
       </div>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
@@ -303,10 +303,20 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const duration = videoDuration ?? args.duration ?? 10;
   const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
   const aspect = (args.width ?? preset?.width ?? 1280) / (args.height ?? preset?.height ?? 720);
+  const playbackFailed = () => {
+    setPreview(previous => ({ ...previous, video: undefined }));
+    setPlaying(false);
+    setNote('This preview cannot play here. Open the saved video from its folder.');
+  };
+  const play = (video: HTMLVideoElement) => {
+    video.play().catch(error => {
+      if (error.name !== 'AbortError') playbackFailed();
+    });
+  };
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused || video.ended) void video.play();
+    if (video.paused || video.ended) play(video);
     else video.pause();
   };
   const scrubStart = () => {
@@ -324,7 +334,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const scrubEnd = () => {
     if (wasPlayingRef.current) {
       wasPlayingRef.current = false;
-      void videoRef.current?.play();
+      if (videoRef.current) play(videoRef.current);
     }
   };
   const stillImage = (!preview?.video && scrubbed && preview?.thumbnails?.length
@@ -342,7 +352,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
               src={preview.video}
               poster={preview.poster}
               controls={!hasTimeline}
-              autoPlay
+              onError={playbackFailed}
               loop
               muted
               playsInline
@@ -370,6 +380,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           aspect={aspect}
           duration={duration}
           currentTime={currentTime}
+          playing={playing}
           onSeek={seek}
           onScrubStart={scrubStart}
           onScrubEnd={scrubEnd}
@@ -411,18 +422,20 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
 }
 
 /** A scrubbable filmstrip of evenly spaced frames under the player. */
-function Timeline({ thumbnails, aspect, duration, currentTime, onSeek, onScrubStart, onScrubEnd, onTogglePlay }: {
+function Timeline({ thumbnails, aspect, duration, currentTime, playing, onSeek, onScrubStart, onScrubEnd, onTogglePlay }: {
   thumbnails: string[];
   aspect: number;
   duration: number;
   currentTime: number;
+  playing: boolean;
   onSeek: (time: number) => void;
   onScrubStart: () => void;
   onScrubEnd: () => void;
   onTogglePlay?: () => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
+  const [dragPointer, setDragPointer] = useState<number>();
+  const dragging = dragPointer !== undefined;
   const [hoverRatio, setHoverRatio] = useState<number>();
   const [trackWidth, setTrackWidth] = useState(0);
 
@@ -445,29 +458,43 @@ function Timeline({ thumbnails, aspect, duration, currentTime, onSeek, onScrubSt
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if (dragging || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDragging(true);
+    setDragPointer(event.pointerId);
     onScrubStart();
     onSeek(ratioAt(event.clientX) * duration);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging || event.pointerType !== 'mouse') return;
     const ratio = ratioAt(event.clientX);
-    if (dragging) onSeek(ratio * duration);
-    else if (event.pointerType === 'mouse') setHoverRatio(ratio);
+    if (!playing) onSeek(ratio * duration);
+    setHoverRatio(ratio);
   };
 
-  const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setDragging(false);
+  // Embedded views can lose pointer capture as the knob moves outside the track.
+  const moveDrag = useEffectEvent((x: number) => onSeek(ratioAt(x) * duration));
+  const finishDrag = useEffectEvent(() => {
+    setDragPointer(undefined);
     setHoverRatio(undefined);
     onScrubEnd();
-  };
+  });
+  useEffect(() => {
+    if (dragPointer === undefined) return;
+    const move = (e: PointerEvent) => { if (e.pointerId === dragPointer) moveDrag(e.clientX); };
+    const end = (e: PointerEvent) => { if (e.pointerId === dragPointer) finishDrag(); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', finishDrag);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', finishDrag);
+    };
+  }, [dragPointer]);
 
   // Clear hover if the pointer leaves the iframe or misses pointerleave after pointer capture ends.
   useEffect(() => {
@@ -516,8 +543,6 @@ function Timeline({ thumbnails, aspect, duration, currentTime, onSeek, onScrubSt
       aria-valuetext={`${formatTimestamp(currentTime)} of ${formatTimestamp(duration)}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
       onPointerLeave={() => setHoverRatio(undefined)}
       onMouseLeave={() => setHoverRatio(undefined)}
       onKeyDown={onKeyDown}

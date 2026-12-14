@@ -293,8 +293,13 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   }, [showInfo]);
 
   const reveal = async () => {
-    const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: job.id } }) as ToolResult;
-    if (result.isError) setNote(textOf(result));
+    setNote(undefined);
+    try {
+      const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: job.id } }) as ToolResult;
+      if (result.isError) setNote(textOf(result));
+    } catch {
+      setNote(`Could not open the folder. Video saved at ${job.output}`);
+    }
   };
   const name = job.output?.split(/[/\\]/).pop();
 

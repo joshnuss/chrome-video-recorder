@@ -115,7 +115,9 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const latest = jobOf(await app.callServerTool({ name: 'get_render', arguments: jobId ? { jobId } : {} }) as ToolResult);
+        const response = await app.callServerTool({ name: 'get_render', arguments: jobId ? { jobId } : {} }) as ToolResult;
+        const latest = jobOf(response);
+        if (!stopped && jobId && response.isError && !latest) setFailure('This render is no longer available. Check the original video folder.');
         if (!stopped && latest && (jobId || !finished(latest))) setJob(latest);
       } catch { /* the next poll retries */ }
       if (!stopped) timer = setTimeout(poll, 1000);
@@ -195,7 +197,9 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
 }
 
 function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit: () => void }) {
-  const [preview, setPreview] = useState<{ poster?: string; video?: string; thumbnails?: string[] }>();
+  const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; thumbnails?: string[]; frames?: string[] }>();
+  const video = preview?.localVideo ?? preview?.video;
+  const [useFrames, setUseFrames] = useState(false);
   const [revealError, setNote] = useState<string>();
   const note = revealError ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
@@ -249,7 +253,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       video.removeEventListener('timeupdate', onSync);
       video.removeEventListener('loadedmetadata', onMeta);
     };
-  }, [preview?.video]);
+  }, [video, useFrames]);
 
   // Dismiss the floating tooltip on outside click or Escape.
   useEffect(() => {
@@ -303,10 +307,35 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const duration = videoDuration ?? args.duration ?? 10;
   const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
   const aspect = (args.width ?? preset?.width ?? 1280) / (args.height ?? preset?.height ?? 720);
+  const frames = preview?.frames;
+  useEffect(() => {
+    if (!useFrames) return;
+    let stopped = false;
+    app.callServerTool({ name: 'get_preview', arguments: { jobId: job.id, framesOnly: true } }).then(result => {
+      if (stopped) return;
+      const images = (result as ToolResult).structuredContent?.frames;
+      if (Array.isArray(images) && images.length) setPreview(previous => ({ ...previous, frames: images }));
+      else setNote('Open the saved video from its folder to play it.');
+    }, () => { if (!stopped) setNote('Open the saved video from its folder to play it.'); });
+    return () => { stopped = true; };
+  }, [app, job.id, useFrames]);
+
+  useEffect(() => {
+    if (!playing || !frames) return;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const elapsed = (now - last) / 1000;
+      last = now;
+      setCurrentTime(time => (time + elapsed) % duration);
+    }, 1000 / 30);
+    return () => clearInterval(timer);
+  }, [playing, frames, duration]);
+
   const playbackFailed = () => {
-    setPreview(previous => ({ ...previous, video: undefined }));
     setPlaying(false);
-    setNote('This preview cannot play here. Open the saved video from its folder.');
+    if (preview?.localVideo && preview.video) setPreview({ ...preview, localVideo: undefined });
+    else setUseFrames(true);
   };
   const play = (video: HTMLVideoElement) => {
     video.play().catch(error => {
@@ -315,15 +344,13 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   };
   const togglePlay = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) return setPlaying(active => !active);
     if (video.paused || video.ended) play(video);
     else video.pause();
   };
   const scrubStart = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    wasPlayingRef.current = !video.paused && !video.ended;
-    if (wasPlayingRef.current) video.pause();
+    wasPlayingRef.current = playing;
+    if (playing) togglePlay();
   };
   const seek = (time: number) => {
     const clamped = Math.max(0, Math.min(duration, time));
@@ -334,23 +361,26 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const scrubEnd = () => {
     if (wasPlayingRef.current) {
       wasPlayingRef.current = false;
-      if (videoRef.current) play(videoRef.current);
+      togglePlay();
     }
   };
-  const stillImage = (!preview?.video && scrubbed && preview?.thumbnails?.length
-    ? preview.thumbnails[Math.min(preview.thumbnails.length - 1, Math.floor((currentTime / duration) * preview.thumbnails.length))]
+  const playable = Boolean((!useFrames && video) || frames);
+  const images = frames ?? (scrubbed ? preview?.thumbnails : undefined);
+  const stillImage = (images?.length
+    ? images[Math.min(images.length - 1, Math.floor((currentTime / duration) * images.length))]
     : undefined) ?? preview?.poster;
   const hasTimeline = Boolean(preview?.thumbnails && preview.thumbnails.length > 0);
 
   return (
     <main className="card" ref={cardRef}>
-      <div className={`player${hasTimeline && preview?.video ? (playing ? ' playing' : ' paused') : ''}`}>
-        {preview?.video
+      <div className={`player${hasTimeline && playable ? (playing ? ' playing' : ' paused') : ''}`}>
+        {!useFrames && video
           ? <video
+              key={video === preview?.localVideo ? 'local' : 'inline'}
               ref={videoRef}
               className={hasTimeline ? 'clickable' : undefined}
-              src={preview.video}
-              poster={preview.poster}
+              src={video}
+              poster={preview?.poster}
               controls={!hasTimeline}
               onError={playbackFailed}
               loop
@@ -358,8 +388,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
               playsInline
               onClick={hasTimeline ? togglePlay : undefined}
             />
-          : stillImage ? <img src={stillImage} alt="Preview frame of the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
-        {hasTimeline && preview?.video && (
+          : stillImage ? <img src={stillImage} className={frames ? 'clickable' : undefined} onClick={frames ? togglePlay : undefined} alt="Preview frame of the video" /> : <div className="placeholder">{preview ? 'No preview' : 'Loading preview…'}</div>}
+        {hasTimeline && playable && (
           <button
             type="button"
             className="player-play"
@@ -384,7 +414,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           onSeek={seek}
           onScrubStart={scrubStart}
           onScrubEnd={scrubEnd}
-          onTogglePlay={preview.video ? togglePlay : undefined}
+          onTogglePlay={playable ? togglePlay : undefined}
         />
       )}
       <div className="title">

@@ -133,6 +133,10 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 It provides `render_video`, `get_render`, and `cancel_render` tools, which report render progress, and a `create_video` prompt for writing pages to render. Videos are saved to `~/Movies/Chrome Video Recorder` on macOS and `~/Videos/Chrome Video Recorder` elsewhere. Run it with `--http` to serve Streamable HTTP on port 3001 (or `$PORT`) instead of stdio.
 
+In stdio mode, the server also starts a local video player endpoint on `127.0.0.1` with an automatically selected port. The card requests permission to stream the original video from that origin. If the host blocks local playback, the card tries an inline preview and then a lower-frame-rate preview made from still images. The saved video keeps its original quality.
+
+To reopen previews after a restart, the server saves the output path, file size, modification time and render settings in `~/.chrome-video-recorder/renders/`. It does not save the page HTML or source URL there. Deleting these records leaves the videos intact but prevents their cards from reopening.
+
 ## Agent plugin
 
 The `plugin/` folder teaches coding agents to render videos with this CLI and to write HTML/CSS pages made for rendering. It works in Claude Code, Codex, and Amp.

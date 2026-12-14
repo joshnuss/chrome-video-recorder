@@ -1,7 +1,9 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
 // Hosts' default content policy lets the view play media only from data: URLs, so previews stay small.
 const MAX_PREVIEW_BYTES = 4_000_000;
@@ -83,8 +85,24 @@ export async function createPreview(file: string, duration: number): Promise<Pre
   }
 }
 
-/** Shows the file in Finder or Explorer, or opens its folder on Linux. */
-export function revealFile(file: string): Promise<void> {
+const run = promisify(execFile);
+
+/** Ask the desktop to select the video, falling back to its folder on Linux. */
+export async function revealFile(file: string): Promise<void> {
+  if (process.platform === 'linux') {
+    try {
+      await run('gdbus', ['call', '--session', '--dest', 'org.freedesktop.FileManager1',
+        '--object-path', '/org/freedesktop/FileManager1', '--method', 'org.freedesktop.FileManager1.ShowItems',
+        JSON.stringify([pathToFileURL(file).href]), ''], { timeout: 5000 });
+    } catch {
+      try {
+        await run('xdg-open', [dirname(file)], { timeout: 10000 });
+      } catch {
+        throw new Error(`Open this folder manually: ${dirname(file)}`);
+      }
+    }
+    return;
+  }
   const [command, args] = process.platform === 'darwin' ? ['open', ['-R', file]]
     : process.platform === 'win32' ? ['explorer', [`/select,${file}`]]
     : ['xdg-open', [dirname(file)]];

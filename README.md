@@ -1,6 +1,6 @@
 # Chrome Video Recorder
 
-Record browser and outputs high-quality video.
+Render web pages and CSS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
 
 ## Sponsors
 
@@ -33,18 +33,16 @@ Requires Node.js 20.19–20.x or 22.12+ and two programs on your computer:
 | Windows | `winget install Gyan.FFmpeg` |
 | Debian/Ubuntu | `sudo apt install ffmpeg` |
 
-Then install the CLI:
+## CLI
 
 ```sh
 npm install chrome-video-recorder
 ```
 
-## Usage
-
-Render a video for any URL:
+Render a URL at 4K and 120 FPS.
 
 ```sh
-chrome-video-recorder \
+npx chrome-video-recorder \
   --url http://localhost:5173/demo.html \
   --resolution 4k \
   --duration 10 \
@@ -55,7 +53,7 @@ chrome-video-recorder \
 Or specify custom dimensions directly with `--width` and `--height`:
 
 ```sh
-chrome-video-recorder \
+npx chrome-video-recorder \
   --url http://localhost:5173/demo.html \
   --width 3840 \
   --height 2160 \
@@ -64,7 +62,61 @@ chrome-video-recorder \
   --output example.webm
 ```
 
-## Options
+See [CLI options](#cli-options) and [resolution presets](#resolution-presets).
+
+## MCP server
+
+For clients that use `mcpServers`, add this entry to your MCP settings.
+
+```json
+{
+  "mcpServers": {
+    "chrome-video-recorder": { "command": "npx", "args": ["-y", "@chrome-video-recorder/mcp"] }
+  }
+}
+```
+
+### Example prompts
+
+> Record 10 seconds of `http://localhost:5173` at 60 fps and save it as an MP4.
+
+> Create a 5-second CSS animation of a sunrise and render it in 4K.
+
+> Render that sunrise again as a vertical MP4 for Instagram Reels.
+
+### Server details
+
+- **Tools** — `render_video`, `get_render`, `cancel_render`
+- **Prompt** — `create_video` helps write HTML/CSS animations.
+- **Output** — `~/Movies/Chrome Video Recorder` on macOS, `~/Videos/Chrome Video Recorder` elsewhere.
+- **Transport** — stdio by default. Use `--http` for Streamable HTTP on port 3001 or `$PORT`.
+- **Previews** — In stdio mode, the player streams from localhost or falls back to inline previews. The server stores render metadata in `~/.chrome-video-recorder/renders/` to reopen previews after a restart.
+
+## Agent plugin
+
+The plugin adds two skills, `author-video` for writing HTML/CSS animations and `render-video` for rendering them with the CLI.
+
+### Claude Code
+
+```sh
+claude plugin marketplace add joshnuss/chrome-video-recorder
+claude plugin install chrome-video-recorder@chrome-video-recorder
+```
+
+### Codex
+
+Run `codex plugin marketplace add joshnuss/chrome-video-recorder`, then install Chrome Video Recorder from the Plugins directory.
+
+### Amp
+
+Copy the folder into your plugins directory, then reload configuration.
+
+```sh
+git clone --depth 1 https://github.com/joshnuss/chrome-video-recorder /tmp/chrome-video-recorder
+cp -R /tmp/chrome-video-recorder/plugin ~/.config/amp/plugins/chrome-video-recorder
+```
+
+## CLI options
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -118,44 +170,6 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
   controlled. JavaScript timers, canvas/WebGL, video, animated images, iframes,
   scroll-driven animations, and animations created later are not synchronized.
 - No audio is recorded.
-
-## MCP server
-
-`@chrome-video-recorder/mcp` lets MCP clients such as Claude Desktop, Cursor, and VS Code render videos. Add it to your client's MCP settings:
-
-```json
-{
-  "mcpServers": {
-    "chrome-video-recorder": { "command": "npx", "args": ["-y", "@chrome-video-recorder/mcp"] }
-  }
-}
-```
-
-It provides `render_video`, `get_render`, and `cancel_render` tools, which report render progress, and a `create_video` prompt for writing pages to render. Videos are saved to `~/Movies/Chrome Video Recorder` on macOS and `~/Videos/Chrome Video Recorder` elsewhere. Run it with `--http` to serve Streamable HTTP on port 3001 (or `$PORT`) instead of stdio.
-
-In stdio mode, the server also starts a local video player endpoint on `127.0.0.1` with an automatically selected port. The card requests permission to stream the original video from that origin. If the host blocks local playback, the card tries an inline preview and then a lower-frame-rate preview made from still images. The saved video keeps its original quality.
-
-To reopen previews after a restart, the server saves the output path, file size, modification time and render settings in `~/.chrome-video-recorder/renders/`. It does not save the page HTML or source URL there. Deleting these records leaves the videos intact but prevents their cards from reopening.
-
-## Agent plugin
-
-The `plugin/` folder teaches coding agents to render videos with this CLI and to write HTML/CSS pages made for rendering. It works in Claude Code, Codex, and Amp.
-
-Claude Code:
-
-```sh
-claude plugin marketplace add joshnuss/chrome-video-recorder
-claude plugin install chrome-video-recorder@chrome-video-recorder
-```
-
-Codex: run `codex plugin marketplace add joshnuss/chrome-video-recorder`, then install Chrome Video Recorder from the Plugins directory.
-
-Amp: copy the folder into your plugins directory, then reload configuration.
-
-```sh
-git clone --depth 1 https://github.com/joshnuss/chrome-video-recorder /tmp/chrome-video-recorder
-cp -R /tmp/chrome-video-recorder/plugin ~/.config/amp/plugins/chrome-video-recorder
-```
 
 ## Development Usage
 

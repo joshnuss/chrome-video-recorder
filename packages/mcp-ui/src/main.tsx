@@ -175,7 +175,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
       </div>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         {percent !== undefined
-          ? <div style={{ width: `${frames / total * 100}%` }} />
+          ? <div key="capture" style={{ width: `${frames / total * 100}%` }} />
           : <div className="indeterminate" />}
       </div>
       {percent !== undefined && (

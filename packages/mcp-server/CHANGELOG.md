@@ -1,5 +1,12 @@
 # @chrome-video-recorder/mcp
 
+## 0.2.2
+
+### Patch Changes
+
+- d3f4cd3: Toggle fullscreen in supported preview players while keeping the filmstrip and speed controls available.
+- 3754172: Choose playback speeds from 0.25× to 2× in the preview player without changing the saved video.
+
 ## 0.2.1
 
 ### Patch Changes

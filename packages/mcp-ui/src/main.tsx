@@ -1,6 +1,8 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import folderOpen from '@iconify-icons/lucide/folder-open';
 import info from '@iconify-icons/lucide/info';
+import maximize from '@iconify-icons/lucide/maximize';
+import minimize from '@iconify-icons/lucide/minimize';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
@@ -78,7 +80,7 @@ function RenderView() {
   const [result, setResult] = useState<ToolResult>();
   const { app, error } = useApp({
     appInfo: { name: 'Chrome Video Recorder', version: '1.0.0' },
-    capabilities: {},
+    capabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     onAppCreated: app => {
       app.ontoolinput = ({ arguments: input }) => setArgs(input as RenderArgs);
       app.ontoolresult = toolResult => setResult(toolResult as ToolResult);
@@ -194,8 +196,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; thumbnails?: string[]; frames?: string[] }>();
   const video = preview?.localVideo ?? preview?.video;
   const [useFrames, setUseFrames] = useState(false);
-  const [revealError, setNote] = useState<string>();
-  const note = revealError ?? rerenderNote;
+  const [playerNote, setNote] = useState<string>();
+  const note = playerNote ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -208,6 +210,37 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const tipRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wasPlayingRef = useRef(false);
+  const [fullscreen, setFullscreen] = useState(app.getHostContext()?.displayMode === 'fullscreen');
+  const hostFullscreen = app.getHostContext()?.availableDisplayModes?.includes('fullscreen');
+  const fullscreenLabel = fullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+
+  const toggleFullscreen = async () => {
+    setNote(undefined);
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (hostFullscreen || fullscreen) {
+        const mode = fullscreen ? 'inline' : 'fullscreen';
+        const result = await app.requestDisplayMode({ mode });
+        setFullscreen(result.mode === 'fullscreen');
+        if (result.mode !== mode) setNote('The host declined the display change.');
+      } else await cardRef.current?.requestFullscreen();
+    } catch {
+      setNote('The host could not switch display modes.');
+    }
+  };
+
+  useEffect(() => {
+    const syncBrowser = () => setFullscreen(document.fullscreenElement === cardRef.current);
+    const syncHost = ({ displayMode }: { displayMode?: string }) => {
+      if (displayMode && !document.fullscreenElement) setFullscreen(displayMode === 'fullscreen');
+    };
+    document.addEventListener('fullscreenchange', syncBrowser);
+    app.addEventListener('hostcontextchanged', syncHost);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncBrowser);
+      app.removeEventListener('hostcontextchanged', syncHost);
+    };
+  }, [app]);
 
   useEffect(() => {
     // A failed preview only leaves the placeholder; the video itself is still saved.
@@ -376,7 +409,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const hasTimeline = Boolean(preview?.thumbnails && preview.thumbnails.length > 0);
 
   return (
-    <main className="card" ref={cardRef}>
+    <main className={fullscreen ? 'card fullscreen' : 'card'} ref={cardRef}>
       <div className={`player${hasTimeline && playable ? (playing ? ' playing' : ' paused') : ''}`}>
         {!useFrames && video
           ? <video
@@ -404,16 +437,21 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
             <Icon icon={playing ? pauseIcon : playIcon} />
           </button>
         )}
-        {hasTimeline && (
+        {(hasTimeline || fullscreen) && (
           <div className="player-controls small">
-            {playable && (
+            {hasTimeline && playable && (
               <select aria-label="Playback speed" title="Playback speed" value={speed} onChange={event => setSpeed(Number(event.target.value))}>
                 {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => (
                   <option key={rate} value={rate}>{rate}×</option>
                 ))}
               </select>
             )}
-            <span className="player-time">{formatClock(currentTime)} / {formatClock(duration)}</span>
+            {hasTimeline && <span className="player-time">{formatClock(currentTime)} / {formatClock(duration)}</span>}
+            {(fullscreen || (playable && (hostFullscreen || document.fullscreenEnabled))) && (
+              <button type="button" aria-label={fullscreenLabel} title={fullscreenLabel} onClick={toggleFullscreen}>
+                <Icon icon={fullscreen ? minimize : maximize} />
+              </button>
+            )}
           </div>
         )}
       </div>

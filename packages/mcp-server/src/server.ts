@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { getUiCapability, registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
 import { z } from 'zod';
@@ -19,7 +19,7 @@ const INITIAL_WAIT_SECONDS = 20;
 const MAX_WAIT_SECONDS = 60;
 
 const instructions = `Renders web pages and HTML/CSS animations into WebM or MP4 videos in the user's own Google Chrome.
-Call render_video with a URL, an HTML file path, or a complete HTML document in "html". Renders are slower than real time: when render_video returns status "running", call get_render with the jobId and waitSeconds ${MAX_WAIT_SECONDS} until it finishes, and tell the user the progress.
+Call render_video with a URL, an HTML file path, or a complete HTML document in "html". If the render card is active, it tracks progress and plays the video. Do not embed or attach another player unless asked. Otherwise, when render_video returns status "running", call get_render with the jobId and waitSeconds ${MAX_WAIT_SECONDS} until it finishes, and tell the user the progress.
 Only CSS animations and Web Animations that exist once the page loads are captured; JavaScript timers, canvas, and video are frozen. Get the create_video prompt for the full guide to writing pages for rendering.`;
 
 /** MCP progress must increase within a request, so encoding counts as one step after the last frame. */
@@ -27,7 +27,7 @@ export function progressOf(job: Job): { progress: number; total: number; message
   const total = job.totalFrames + 1;
   switch (job.phase) {
     case 'rendering': return { progress: job.framesRendered, total, message: `Rendered ${job.framesRendered}/${job.totalFrames} frames` };
-    case 'encoding': return { progress: job.totalFrames, total, message: 'Encoding video' };
+    case 'encoding': return { progress: job.totalFrames, total, message: 'Encoding…' };
     case 'completed': return { progress: total, total, message: 'Video saved' };
     case 'queued': return { progress: 0, total, message: 'Waiting for another render to finish' };
     default: return { progress: 0, total, message: 'Starting Chrome' };
@@ -125,7 +125,15 @@ export function createServer(): McpServer {
       duration: given.duration ?? base?.duration ?? 10,
       fps: given.fps ?? base?.fps ?? 60,
     };
-    return waitWithProgress(startJob(request), INITIAL_WAIT_SECONDS, ctx);
+    const job = startJob(request);
+    // Some hosts deliver tool input to the card only after the first result.
+    if (getUiCapability(server.server.getClientCapabilities())?.mimeTypes?.includes(RESOURCE_MIME_TYPE)) {
+      return {
+        content: [{ type: 'text', text: 'The render card is active. It shows progress and plays the finished video. Do not poll or embed a second player unless asked.' }],
+        structuredContent: { id: job.id, status: 'running', phase: job.phase, framesRendered: 0, totalFrames: job.totalFrames, warnings: [] },
+      };
+    }
+    return waitWithProgress(job, INITIAL_WAIT_SECONDS, ctx);
   });
 
   server.registerTool('get_render', {

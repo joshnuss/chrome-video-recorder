@@ -33,8 +33,7 @@ async function dataUrl(file: string, mimeType: string): Promise<string> {
 }
 
 /**
- * A poster frame and a small VP9 WebM of the video, as data URLs.
- * VP9 is the one encoder the renderer already requires, and every Chromium and Safari view plays it.
+ * Prefer H.264 for embedded players that cannot decode VP9. WebM-only installations can still preview.
  * Long videos that would not fit at a watchable bitrate get only the poster.
  */
 export async function createPreview(file: string, duration: number): Promise<Preview> {
@@ -42,7 +41,7 @@ export async function createPreview(file: string, duration: number): Promise<Pre
   try {
     const preview: Preview = {};
     const poster = join(dir, 'poster.jpg');
-    await ffmpeg(['-ss', String(duration / 2), '-i', file, '-frames:v', '1', '-vf', SCALE, '-q:v', '3', poster]);
+    await ffmpeg(['-i', file, '-frames:v', '1', '-vf', SCALE, '-q:v', '3', poster]);
     preview.poster = await dataUrl(poster, 'image/jpeg');
 
     await ffmpeg([
@@ -68,10 +67,15 @@ export async function createPreview(file: string, duration: number): Promise<Pre
 
     const bitrate = Math.min(MAX_BITRATE, Math.floor((MAX_PREVIEW_BYTES * 8 * 0.85) / duration));
     if (bitrate >= MIN_BITRATE) {
-      const video = join(dir, 'preview.webm');
-      await ffmpeg(['-i', file, '-an', '-vf', SCALE, '-c:v', 'libvpx-vp9', '-b:v', String(bitrate),
-        '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', video]);
-      if ((await stat(video)).size <= MAX_PREVIEW_BYTES) preview.video = await dataUrl(video, 'video/webm');
+      const args = ['-i', file, '-an', '-vf', SCALE, '-b:v', String(bitrate)];
+      let video = join(dir, 'preview.mp4');
+      try {
+        await ffmpeg([...args, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart', video]);
+      } catch {
+        video = join(dir, 'preview.webm');
+        await ffmpeg([...args, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', video]);
+      }
+      if ((await stat(video)).size <= MAX_PREVIEW_BYTES) preview.video = await dataUrl(video, video.endsWith('.mp4') ? 'video/mp4' : 'video/webm');
     }
     return preview;
   } finally {

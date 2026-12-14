@@ -10,10 +10,10 @@ const { Client, InMemoryTransport } = await import('@modelcontextprotocol/client
 const { createPreview } = await import('../dist/preview.js');
 const { createServer } = await import('../dist/server.js');
 
-async function connect() {
+async function connect(capabilities = {}) {
   const [a, b] = InMemoryTransport.createLinkedPair();
   await createServer().connect(a);
-  const client = new Client({ name: 'test', version: '1' });
+  const client = new Client({ name: 'test', version: '1' }, { capabilities });
   await client.connect(b);
   return client;
 }
@@ -26,6 +26,15 @@ test('render_video streams strictly increasing progress, counting encoding as on
   assert.equal(result.structuredContent.status, 'completed');
   assert.equal(result.structuredContent.output, '/videos/out.webm');
   assert.deepEqual(updates, [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]);
+});
+
+test('an app gets a job before completion and follows it from the card', async () => {
+  const client = await connect({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } });
+  const start = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com', duration: 1, fps: 3 } });
+  assert.equal(start.structuredContent.status, 'running');
+  assert.equal(start.structuredContent.output, undefined);
+  const done = await client.callTool({ name: 'get_render', arguments: { jobId: start.structuredContent.id, waitSeconds: 5 } });
+  assert.equal(done.structuredContent.output, '/videos/out.webm');
 });
 
 test('renders fail with the CLI message, without the program prefix', async () => {
@@ -100,7 +109,7 @@ test('createPreview returns a poster, a preview video, and filmstrip thumbnails 
     ]);
     const preview = await createPreview(file, 2);
     assert.match(preview.poster, /^data:image\/jpeg;base64,/);
-    assert.match(preview.video, /^data:video\/webm;base64,/);
+    assert.match(preview.video, /^data:video\/mp4;base64,/);
     assert.equal(preview.thumbnails?.length, 10);
     for (const thumb of preview.thumbnails) {
       assert.match(thumb, /^data:image\/jpeg;base64,/);

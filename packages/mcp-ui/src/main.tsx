@@ -105,7 +105,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
     else if (initialResult.isError) setFailure(textOf(initialResult));
   }, [initialResult]);
 
-  // MCP Apps hosts don't pass progress notifications to views, so the view polls once a second.
+  // MCP Apps hosts don't pass progress notifications to views, so poll during capture.
   // render_video's jobId arrives only when that call returns, so until then it follows the newest unfinished job.
   const jobId = job?.id;
   const polling = !failure && !finished(job);
@@ -118,7 +118,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
         const latest = jobOf(await app.callServerTool({ name: 'get_render', arguments: jobId ? { jobId } : {} }) as ToolResult);
         if (!stopped && latest && (jobId || !finished(latest))) setJob(latest);
       } catch { /* the next poll retries */ }
-      if (!stopped) timer = setTimeout(poll, 1000);
+      if (!stopped) timer = setTimeout(poll, 250);
     };
     timer = setTimeout(poll, jobId ? 0 : 1000);
     return () => { stopped = true; clearTimeout(timer); };
@@ -154,23 +154,17 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
 
 function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job }) {
   const firstFrame = useRef<{ at: number; frames: number }>(undefined);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   const frames = job?.framesRendered ?? 0;
   const total = job?.totalFrames ?? Math.round((args.duration ?? 10) * (args.fps ?? 60));
   if (job?.phase === 'rendering' && !firstFrame.current) firstFrame.current = { at: Date.now(), frames };
-  // Encoding counts as one step after the last frame, like the server's MCP progress.
-  const fraction = job?.phase === 'encoding' ? total / (total + 1) : frames / (total + 1);
+  // FFmpeg doesn't report a fraction. Don't show a frozen 100% while it encodes.
+  const percent = job?.phase === 'rendering' ? Math.floor(frames / total * 100) : undefined;
 
   let remaining: string | undefined;
   const first = firstFrame.current;
   if (job?.phase === 'rendering' && first && frames > first.frames) {
-    const perFrame = (now - first.at) / (frames - first.frames);
-    remaining = `~${formatSeconds(((total - frames) * perFrame) / 1000)} left`;
+    const perFrame = (Date.now() - first.at) / (frames - first.frames);
+    remaining = `~${formatSeconds(Math.ceil((total - frames) * perFrame / 1000))} left`;
   }
 
   return (
@@ -179,13 +173,13 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
         <h2 className="stage">{phaseLabels[job?.phase ?? 'launching']}</h2>
         {job?.output && <p className="muted small path" title={job.output}>{shortenPath(job.output, 48)}</p>}
       </div>
-      <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-        {frames > 0 || job?.phase === 'encoding'
-          ? <div style={{ width: `${fraction * 100}%` }} />
+      <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        {percent !== undefined
+          ? <div style={{ width: `${frames / total * 100}%` }} />
           : <div className="indeterminate" />}
       </div>
-      {(frames > 0 || job?.phase === 'encoding') && (
-        <p className="muted">{Math.round(fraction * 100)}%{remaining ? ` · ${remaining}` : ''}</p>
+      {percent !== undefined && (
+        <p className="muted">{percent}%{remaining ? ` · ${remaining}` : ''}</p>
       )}
       <div className="actions end">
         <button disabled={!job} onClick={() => job && void app.callServerTool({ name: 'cancel_render', arguments: { jobId: job.id } })}>Cancel</button>

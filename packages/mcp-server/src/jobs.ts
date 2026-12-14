@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { RenderEvent } from 'chrome-video-recorder/dist/progress.js';
 
@@ -59,6 +59,33 @@ export function defaultOutputDir(): string {
 }
 
 const records = new Map<string, JobRecord>();
+const history = join(homedir(), '.chrome-video-recorder', 'renders');
+
+// Keep only what the card needs. The page HTML and source URL can contain private data.
+function remember({ job, request }: JobRecord): void {
+  try {
+    const output = resolve(job.output!);
+    const file = statSync(output);
+    const { duration, fps, width, height, resolution, format } = request;
+    const saved = { job: { ...job, output, warnings: [] }, settings: { duration, fps, width, height, resolution, format },
+      size: file.size, modified: file.mtimeMs };
+    mkdirSync(history, { recursive: true, mode: 0o700 });
+    writeFileSync(join(history, `${job.id}.json`), JSON.stringify(saved), { mode: 0o600, flag: 'wx' });
+  } catch {
+    job.warnings.push('The video was saved, but its preview may not reopen after a restart.');
+  }
+}
+
+export function savedRender(id: string): { job: Job; settings: RenderRequest } | undefined {
+  if (!/^[a-f0-9-]{36}$/.test(id)) return;
+  try {
+    const saved = JSON.parse(readFileSync(join(history, `${id}.json`), 'utf8'));
+    if (saved.job.id !== id || saved.job.phase !== 'completed') return;
+    const file = statSync(saved.job.output);
+    // Never show a replacement video in an old conversation.
+    if (file.size === saved.size && file.mtimeMs === saved.modified) return saved;
+  } catch { /* Missing metadata or a moved video leaves this card unavailable. */ }
+}
 
 /** A free path named after the local date and time, such as video-2026-12-11-10-05-37.mp4. */
 function datedOutput(request: RenderRequest): string {
@@ -138,6 +165,7 @@ export function waitForJob(id: string, seconds: number, onUpdate: (job: Job) => 
 
 function update(record: JobRecord, changes: Partial<Job>): void {
   Object.assign(record.job, changes);
+  if (changes.phase === 'completed') remember(record);
   for (const listener of [...record.listeners]) listener();
 }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +65,7 @@ test('render_video opens the view, and the view-only tools stay hidden from the 
   const { tools } = await client.listTools();
   const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
   const uri = byName.render_video._meta.ui.resourceUri;
-  assert.equal(uri, 'ui://chrome-video-recorder/render.html');
+  assert.equal(uri, 'ui://chrome-video-recorder/v2/render.html');
   assert.deepEqual(byName.get_preview._meta.ui.visibility, ['app']);
   assert.deepEqual(byName.reveal_output._meta.ui.visibility, ['app']);
   const { contents } = await client.readResource({ uri });
@@ -84,6 +84,59 @@ test('render_video from an earlier job reuses its page and size, replacing only 
     { source: 'http://example.com', resolution: '360p', duration: 1, fps: 2 });
   const missing = await client.callTool({ name: 'render_video', arguments: { from: 'nope' } });
   assert.equal(missing.isError, true);
+});
+
+test('a new server restores the original card and rebuilds its preview without rendering again', async () => {
+  const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
+  const dir = mkdtempSync(join(tmpdir(), 'cvr-restart-'));
+  const file = join(dir, 'custom.mp4');
+  const call = async (name, args) => {
+    const client = new Client({ name: 'test', version: '1' });
+    try {
+      await client.connect(new StdioClientTransport({
+        command: process.execPath, args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
+        env: { HOME: dir, USERPROFILE: dir, TEST_VIDEO: file, CHROME_VIDEO_RECORDER_CLI: process.env.CHROME_VIDEO_RECORDER_CLI },
+      }));
+      const result = await client.callTool({ name, arguments: args });
+      if (name === 'get_preview' && !args.framesOnly && !result.isError) {
+        const { localVideo } = result.structuredContent;
+        const { contents } = await client.readResource({ uri: 'ui://chrome-video-recorder/v2/render.html' });
+        assert.deepEqual(contents[0]._meta.ui.csp.resourceDomains, [new URL(localVideo).origin]);
+        assert.equal(new URL(localVideo).hostname, '127.0.0.1');
+        const bytes = readFileSync(file);
+        const part = await fetch(localVideo, { headers: { Range: 'bytes=12-31' } });
+        assert.equal(part.status, 206);
+        assert.equal(part.headers.get('content-range'), `bytes 12-31/${bytes.length}`);
+        assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(12, 32));
+        const suffix = await fetch(localVideo, { headers: { Range: 'bytes=-7' } });
+        assert.deepEqual(Buffer.from(await suffix.arrayBuffer()), bytes.subarray(-7));
+        assert.equal((await fetch(localVideo, { headers: { Range: `bytes=${bytes.length}-` } })).status, 416);
+        assert.equal((await fetch(new URL('/custom.mp4', localVideo))).status, 404);
+      }
+      return result;
+    } finally {
+      await client.close();
+    }
+  };
+  try {
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:size=160x90:duration=1', file]);
+    const render = await call('render_video', { html: '<p>private scene</p>', duration: 1, fps: 3, width: 160, height: 90 });
+    const jobId = render.structuredContent.id;
+    const restored = await call('get_render', { jobId });
+    assert.equal(restored.structuredContent?.phase, 'completed');
+    assert.equal(restored.structuredContent.output, file);
+    assert.equal(restored.structuredContent.settings.width, 160);
+    const preview = await call('get_preview', { jobId });
+    assert.match(preview.structuredContent.video, /^data:video\/mp4;base64,/);
+    assert.equal(preview.structuredContent.thumbnails.length, 10);
+    const fallback = await call('get_preview', { jobId, framesOnly: true });
+    assert.equal(fallback.structuredContent.frames.length, 12);
+    assert.ok(fallback.structuredContent.frames.every(frame => frame.startsWith('data:image/jpeg;base64,')));
+    rmSync(file);
+    assert.equal((await call('get_preview', { jobId })).isError, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('createPreview returns a poster, a preview video, and filmstrip thumbnails including the first and final frames', async () => {
@@ -114,7 +167,6 @@ test('createPreview returns a poster, a preview video, and filmstrip thumbnails 
     for (const thumb of preview.thumbnails) {
       assert.match(thumb, /^data:image\/jpeg;base64,/);
     }
-    const { readFileSync } = await import('node:fs');
     assert.equal(preview.thumbnails[0], `data:image/jpeg;base64,${readFileSync(exactFirst).toString('base64')}`);
     assert.equal(preview.thumbnails[9], `data:image/jpeg;base64,${readFileSync(exactLast).toString('base64')}`);
   } finally {

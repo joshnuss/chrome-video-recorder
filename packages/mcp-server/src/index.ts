@@ -3,6 +3,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { cancelAll } from './jobs.js';
+import { startMediaServer } from './media.js';
 import { createServer } from './server.js';
 
 // Never leave Chrome or FFmpeg running after the client goes away.
@@ -33,7 +34,8 @@ if (process.argv.includes('--http')) {
     await transport.handleRequest(req, res, body);
   }).listen(port, () => console.error(`chrome-video-recorder MCP server on http://localhost:${port}/mcp`));
 } else {
-  const server = createServer();
-  server.server.onclose = () => { cancelAll(); setTimeout(() => process.exit(0), 500).unref(); };
+  const media = await startMediaServer().catch(() => undefined);
+  const server = createServer(media);
+  server.server.onclose = () => { media?.close(); cancelAll(); setTimeout(() => process.exit(0), 500).unref(); };
   await server.connect(new StdioServerTransport());
 }

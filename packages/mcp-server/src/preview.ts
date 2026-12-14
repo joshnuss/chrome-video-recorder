@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-// Hosts' default content policy lets the view play media only from data: URLs, so previews stay small.
+// Preview bytes travel through the MCP bridge, so keep each response small.
 const MAX_PREVIEW_BYTES = 4_000_000;
 const MAX_BITRATE = 1_500_000;
 const MIN_BITRATE = 150_000;
@@ -30,6 +30,22 @@ function ffmpeg(args: string[]): Promise<void> {
 
 async function dataUrl(file: string, mimeType: string): Promise<string> {
   return `data:${mimeType};base64,${(await readFile(file)).toString('base64')}`;
+}
+
+/** Some hosts allow inline images but not video. Sample at most 12 fps for their silent player. */
+export async function previewFrames(file: string, duration: number): Promise<string[]> {
+  const dir = await mkdtemp(join(tmpdir(), 'chrome-video-recorder-frames-'));
+  try {
+    const count = Math.min(180, Math.ceil(duration * 12));
+    await ffmpeg(['-i', file, '-vf', `fps=${count}/${duration}:start_time=0:round=up,scale='min(640,iw)':'min(360,ih)':force_original_aspect_ratio=decrease`,
+      '-frames:v', String(count), '-q:v', '6', join(dir, '%03d.jpg')]);
+    const paths = (await readdir(dir)).sort().map(name => join(dir, name));
+    const sizes = await Promise.all(paths.map(path => stat(path)));
+    const stride = Math.max(1, Math.ceil(paths.length * Math.max(...sizes.map(s => s.size)) / MAX_PREVIEW_BYTES));
+    return Promise.all(paths.filter((_, i) => i % stride === 0).map(path => dataUrl(path, 'image/jpeg')));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**

@@ -10,5 +10,6 @@ out({ type: 'progress', phase: 'starting', framesRendered: 0, totalFrames: 3, me
 for (const n of [1, 2, 3]) { await delay(args[0].includes('slow') ? 400 : 30); out({ type: 'progress', phase: 'rendering', framesRendered: n, totalFrames: 3, message: 'r' }); }
 out({ type: 'progress', phase: 'encoding', framesRendered: 3, totalFrames: 3, message: 'e' });
 await delay(30);
-out({ type: 'completed', output: '/videos/out.webm', message: 'done' });
-console.log('/videos/out.webm');
+const output = process.env.TEST_VIDEO ?? '/videos/out.webm';
+out({ type: 'completed', output, message: 'done' });
+console.log(output);

@@ -4,15 +4,16 @@ import { getUiCapability, registerAppResource, registerAppTool, RESOURCE_MIME_TY
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
 import { z } from 'zod';
-import { cancelJob, defaultOutputDir, getJob, getRequest, isFinished, newestJob, startJob, waitForJob, type Job } from './jobs.js';
-import { createPreview, revealFile, type Preview } from './preview.js';
+import { cancelJob, defaultOutputDir, getJob, getRequest, isFinished, newestJob, savedRender, startJob, waitForJob, type Job } from './jobs.js';
+import { createPreview, previewFrames, revealFile, type Preview } from './preview.js';
+import type { startMediaServer } from './media.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 // The build copies the plugin's author-video skill here, so the skill stays the one source.
 const authoringGuide = readFileSync(new URL('./author-video.md', import.meta.url), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 
 // The React view from packages/mcp-ui, bundled into one HTML file that the build copies here.
-const VIEW_URI = 'ui://chrome-video-recorder/render.html';
+const VIEW_URI = 'ui://chrome-video-recorder/v2/render.html';
 const previews = new Map<string, Promise<Preview>>();
 
 const INITIAL_WAIT_SECONDS = 20;
@@ -51,11 +52,11 @@ function settingsOf(jobId: string) {
   return { ...settings, page: html === undefined ? settings.source : 'HTML from the chat' };
 }
 
-function result(job: Job): CallToolResult {
+function result(job: Job, settings = settingsOf(job.id)): CallToolResult {
   const warnings = job.warnings.map(warning => `\nWarning: ${warning}`).join('');
   return {
     content: [{ type: 'text', text: summary(job) + warnings }],
-    structuredContent: { ...job, status: isFinished(job) ? job.phase : 'running', settings: settingsOf(job.id) },
+    structuredContent: { ...job, status: isFinished(job) ? job.phase : 'running', settings },
     isError: job.phase === 'failed',
   };
 }
@@ -76,12 +77,16 @@ async function waitWithProgress(job: Job, seconds: number, ctx: ServerContext): 
 
 const notFound = (jobId: string): CallToolResult => ({ content: [{ type: 'text', text: `No render with jobId "${jobId}".` }], isError: true });
 
-export function createServer(): McpServer {
+export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>>): McpServer {
   const server = new McpServer({ name: 'chrome-video-recorder', version: pkg.version }, { instructions });
+  const viewMeta = media ? { ui: { csp: { resourceDomains: [media.origin] } } } : undefined;
 
-  registerAppResource(server, 'Render view', VIEW_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
-    contents: [{ uri: VIEW_URI, mimeType: RESOURCE_MIME_TYPE, text: await readFile(new URL('./render.html', import.meta.url), 'utf8') }],
-  }));
+  // Reopened conversations can still request the original card URI.
+  for (const uri of [VIEW_URI, 'ui://chrome-video-recorder/render.html']) {
+    registerAppResource(server, 'Render view', uri, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
+      contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, _meta: viewMeta, text: await readFile(new URL('./render.html', import.meta.url), 'utf8') }],
+    }));
+  }
 
   // Hosts that support MCP Apps show the view next to this call; others use the text result.
   registerAppTool(server, 'render_video', {
@@ -106,7 +111,10 @@ export function createServer(): McpServer {
   }, async (input, ctx) => {
     const { from, ...given } = input;
     const base = from === undefined ? undefined : getRequest(from);
-    if (from !== undefined && !base) return notFound(from);
+    if (from !== undefined && !base) {
+      if (savedRender(from)) return { isError: true, content: [{ type: 'text', text: 'The original page is no longer in memory. Retry with the original source or HTML from the conversation instead of from.' }] };
+      return notFound(from);
+    }
     if ([given.source, given.html, base].filter(value => value !== undefined).length !== 1) {
       return { content: [{ type: 'text', text: 'Pass exactly one of source, html, or from.' }], isError: true };
     }
@@ -148,6 +156,8 @@ export function createServer(): McpServer {
     // The view gets render_video's jobId only when that call returns, so it follows the newest job until then.
     const job = jobId === undefined ? newestJob() : getJob(jobId);
     if (job) return waitWithProgress(job, waitSeconds, ctx);
+    const saved = jobId && savedRender(jobId);
+    if (saved) return result(saved.job, { ...saved.settings, page: undefined });
     return jobId === undefined ? { content: [{ type: 'text', text: 'No renders yet.' }], isError: true } : notFound(jobId);
   });
 
@@ -162,29 +172,36 @@ export function createServer(): McpServer {
     return result(await waitForJob(jobId, 10, () => {}, ctx.mcpReq.signal));
   });
 
-  const finishedOutput = (jobId: string) => {
+  const finishedRender = (jobId: string) => {
     const job = getJob(jobId);
-    return job?.phase === 'completed' && job.output ? job.output : undefined;
+    if (!job) return savedRender(jobId);
+    return job.phase === 'completed' ? { job, settings: getRequest(jobId)! } : undefined;
   };
   const viewOnly = { ui: { visibility: ['app' as const] } };
 
   registerAppTool(server, 'get_preview', {
     title: 'Get video preview',
     description: 'Return a poster image and a small preview of a finished render as data URLs, for the view to play.',
-    inputSchema: z.object({ jobId: z.string() }),
+    inputSchema: z.object({ jobId: z.string(), framesOnly: z.boolean().optional() }),
     annotations: { readOnlyHint: true },
     _meta: viewOnly,
-  }, async ({ jobId }) => {
-    const output = finishedOutput(jobId);
+  }, async ({ jobId, framesOnly }) => {
+    const render = finishedRender(jobId);
+    const output = render?.job.output;
     if (!output) return notFound(jobId);
-    if (!previews.has(jobId)) {
-      const preview = createPreview(output, getRequest(jobId)!.duration);
-      preview.catch(() => previews.delete(jobId));
-      previews.set(jobId, preview);
-    }
     try {
+      if (framesOnly) {
+        const frames = await previewFrames(output, render.settings.duration);
+        return { content: [], structuredContent: { frames } };
+      }
+      if (!previews.has(jobId)) {
+        const preview = createPreview(output, render.settings.duration);
+        preview.catch(() => previews.delete(jobId));
+        previews.set(jobId, preview);
+      }
       const preview = await previews.get(jobId)!;
-      return { content: [{ type: 'text', text: preview.video ? 'Preview ready.' : 'Poster ready; the video is too long to preview.' }], structuredContent: { ...preview } };
+      const localVideo = media?.url(jobId);
+      return { content: [{ type: 'text', text: localVideo || preview.video ? 'Preview ready.' : 'Poster ready; the video is too long to preview.' }], structuredContent: { ...preview, localVideo } };
     } catch (error) {
       return { content: [{ type: 'text', text: `Could not create a preview: ${error instanceof Error ? error.message : error}` }], isError: true };
     }
@@ -196,7 +213,7 @@ export function createServer(): McpServer {
     inputSchema: z.object({ jobId: z.string() }),
     _meta: viewOnly,
   }, async ({ jobId }) => {
-    const output = finishedOutput(jobId);
+    const output = finishedRender(jobId)?.job.output;
     if (!output) return notFound(jobId);
     try {
       await revealFile(output);

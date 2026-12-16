@@ -5,7 +5,7 @@ description: Renders a web page, local HTML file, or HTML/CSS animation into a W
 
 # Render a video with chrome-video-recorder
 
-chrome-video-recorder opens a page in the user's own Google Chrome, pauses every CSS animation, seeks them to exact timestamps, screenshots each frame, and encodes the frames with FFmpeg into a VP9 WebM or an H.264 MP4. A 10-second video at 60 FPS is always 600 frames, however long rendering takes. When the page itself still needs to be written, also load the `author-video` skill.
+chrome-video-recorder opens a page in the user's own Google Chrome, advances CSS and JavaScript animations to each frame timestamp, screenshots each frame, and encodes the frames with FFmpeg into a VP9 WebM or an H.264 MP4. A 10-second video at 60 FPS is always 600 frames, however long rendering takes. When the page itself still needs to be written, also load the `author-video` skill.
 
 If the chrome-video-recorder MCP server's tools are connected, use them instead of running the CLI.
 
@@ -43,7 +43,7 @@ Before a long render, `--dry-run` prints the plan, including the frame count, as
 
 - "Google Chrome is required" or "FFmpeg is required" / "cannot encode VP9": tell the user what to install, using the command in the message. Don't try another browser or encoder.
 - "Could not load … HTTP 401/403": the CLI uses a fresh Chrome session without the user's logins, so pages behind a login can't be rendered as is.
-- "No animations found in the main document" is a warning: the video will be a still image. Only CSS and Web Animations are captured; see `author-video`.
+- For stalled pages, check whether a readiness hook waits for a virtual timer or another animation frame. See `author-video` for timing guidance.
 - Exit code 130 or 143 means the render was cancelled. The CLI deletes its partial files.
 
 To check what a render looks like before encoding a long one, add `--keep-frames`. The CLI then keeps the PNG frames and logs their folder ("PNG frames: …"), and you can open a few to inspect them.

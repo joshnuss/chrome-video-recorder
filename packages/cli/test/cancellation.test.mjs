@@ -37,9 +37,10 @@ test('capture cancellation closes Chrome once and removes frames unless explicit
         return {
           close: async () => { closed++; },
           newContext: async () => ({ newPage: async () => ({
+            context: () => ({ newCDPSession: async () => ({ send: async () => {} }) }),
+            addInitScript: async () => {},
             goto: async () => null,
-            evaluate: async () => {},
-            evaluateHandle: async () => ({ evaluate: async () => 1 }),
+            evaluate: async () => 1,
             screenshot: async ({ path }) => {
               await writeFile(path, 'frame');
               controller.abort(reason);

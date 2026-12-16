@@ -5,20 +5,18 @@ description: Writes HTML/CSS pages designed to be rendered into videos with chro
 
 # Author a video in HTML/CSS
 
-The renderer does not play the page in real time. After the page loads, it finds every animation in the main document, pauses them all, sets them to time 0, and then for each frame sets every animation's current time to `frame / fps` seconds and takes a screenshot. Write the page for that model: everything that moves must be a CSS animation (or Web Animation) that exists once the page has loaded, and the page's timeline starts at 0 for every animation at once.
+The recorder advances the main document to each output timestamp, starting at zero. Frame `n` is captured at `n * 1000 / fps` milliseconds, regardless of how long rendering takes.
 
 ## What moves and what doesn't
 
-Captured:
-
-- CSS `@keyframes` animations on any element or pseudo-element, including `animation-delay`, iteration counts, `infinite`, easing, and `steps()`.
-- Web Animations created with `element.animate()` in a script that runs before the `load` event.
-
-Not captured, so they appear frozen or jump: JavaScript timers and `requestAnimationFrame`, CSS transitions, canvas and WebGL, `<video>`, animated GIFs, iframes, scroll-driven animations, and any animation created after load, such as one started by a class change in a `setTimeout`. Rewrite these as `@keyframes`.
+- CSS keyframes, transitions and Web Animations on the document timeline can start at page load or during recording.
+- JavaScript timers run at their deadlines. `requestAnimationFrame` runs once per output frame. For canvas and WebGL, use the callback timestamp or `performance.now()` in milliseconds to calculate motion. A fixed increment per callback changes speed with output FPS.
+- For asynchronous work, set `window.chromeVideoRecorder.ready` to a promise during load or supply `window.chromeVideoRecorder.renderFrame = async ({ time, frame, fps }) => { ... }`. Guard both with `if (window.chromeVideoRecorder)` for browser previews. The renderer waits for the hook to finish before capturing. Never await a virtual timer or another frame inside a hook.
+- Avoid embedded video, animated images, iframes, workers and scroll-driven animations. Their timelines are unsynchronized.
 
 ## Rules that get videos wrong when skipped
 
-- **Sequence with `animation-delay` and use `animation-fill-mode: both`.** All animations start together at time 0. A delayed element without `backwards` or `both` shows its final un-animated style until its delay ends, so it flashes on screen at frame 0. Without `forwards` or `both`, it snaps back when the animation ends.
+- **Sequence with `animation-delay` and use `animation-fill-mode: both`.** A delayed element without `backwards` or `both` shows its final un-animated style until its delay ends, so it flashes on screen at frame 0. Without `forwards` or `both`, it snaps back when the animation ends.
 - **Fit the timeline inside `--duration`.** The last frame is sampled at `(frames - 1) / fps`, just before the duration. Finish the last movement at least half a second early and hold the final state, so the video doesn't end mid-motion.
 - **Design for exactly the video size.** The viewport is the video's width × height at 1× pixel ratio, and only the viewport is captured. Set `html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }` and lay out with `vw`/`vh` or the exact pixel size, so nothing scrolls or crops.
 - **Set a background.** The video has no transparency; an unset background renders white.

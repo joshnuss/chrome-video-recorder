@@ -1,4 +1,4 @@
-import { chromium, type Browser, type JSHandle, type Page } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { access, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import type { Format, RenderOptions } from './options.js';
 
 import { createLogger, type Logger } from './progress.js';
 import { withCleanup } from './cleanup.js';
+import { installTimeline } from './timeline.js';
 import { navigate } from './navigation.js';
 
 interface OutputPaths {
@@ -121,15 +122,17 @@ async function captureWithChrome(
         viewport: { width: options.width, height: options.height }, deviceScaleFactor: 1,
       });
       const page = await context.newPage();
-      const animations = await preparePage(page, options.source);
-      const animationCount = await animations.evaluate(animations => animations.length);
-      if (!animationCount) log('No animations found in the main document; the output may be static.', { type: 'warning' });
+      await installTimeline(page);
+      await navigate(page, options.source);
+      await withDeadline(page.evaluate(async () => {
+        await window.chromeVideoRecorder.ready;
+        await document.fonts.ready;
+        await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
+      }), 'page readiness');
       log(`Rendering ${options.frames} frames: ${options.width} × ${options.height}, ${options.fps} FPS, ${(options.frames / options.fps).toFixed(3)}s video.`, {
         type: 'progress', phase: 'starting', framesRendered: 0, totalFrames: options.frames,
       });
-      log(`Seeking ${animationCount} animations. Rendering may take longer than the video duration.`);
-      const renderSeconds = await captureFrames(page, animations, options, framesDirectory, log, signal);
-      return { animationCount, renderSeconds };
+      return await captureFrames(page, options, framesDirectory, log, signal);
     } catch (error) {
       // Closing Chrome interrupts pending navigation/evaluation/screenshot calls.
       signal?.throwIfAborted();
@@ -141,37 +144,32 @@ async function captureWithChrome(
   }, message => log(message, { type: 'warning' }));
 }
 
-async function preparePage(page: Page, source: string): Promise<JSHandle<Animation[]>> {
-  await navigate(page, source);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
-  });
-
-  // Retain references: finished animations can disappear from getAnimations().
-  return page.evaluateHandle(async () => {
-    const animations = document.getAnimations();
-    for (const animation of animations) animation.pause();
-    await Promise.all(animations.map(animation => animation.ready));
-    for (const animation of animations) animation.currentTime = 0;
-    return animations;
-  });
+// A page hook may accidentally wait on a virtual timer that cannot fire until
+// the next frame. Use a real deadline outside the page, even if Chrome is busy.
+async function withDeadline<T>(work: Promise<T>, label: string): Promise<T> {
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error(`Timed out after 30s waiting for ${label}. Check for hooks waiting on virtual timers or animation frames.`)), 30_000);
+    })]);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function captureFrames(
-  page: Page, animations: JSHandle<Animation[]>, options: RenderOptions,
-  framesDirectory: string, log: Logger, signal?: AbortSignal,
-): Promise<number> {
+  page: Page, options: RenderOptions, framesDirectory: string, log: Logger, signal?: AbortSignal,
+): Promise<CaptureResult> {
+  let animationCount = 0;
   const { frames: frameCount, fps } = options;
   const started = performance.now();
   let lastUpdate = started;
   for (let frame = 0; frame < frameCount; frame++) {
     signal?.throwIfAborted();
-    await animations.evaluate((animations, timeMs) => {
-      for (const animation of animations) animation.currentTime = timeMs;
-      // Flush styles/layout before capturing the paused timeline state.
-      document.documentElement.getBoundingClientRect();
-    }, frame * 1000 / fps);
+    animationCount = await withDeadline(page.evaluate(
+      sample => window.chromeVideoRecorder.advance(sample),
+      { frame, fps, time: frame * 1000 / fps },
+    ), `frame ${frame}`);
     await page.screenshot({
       path: join(framesDirectory, `frame-${String(frame).padStart(8, '0')}.png`),
       type: 'png', animations: 'allow', caret: 'hide',
@@ -186,7 +184,7 @@ async function captureFrames(
       });
     }
   }
-  return (performance.now() - started) / 1000;
+  return { animationCount, renderSeconds: (performance.now() - started) / 1000 };
 }
 
 async function writeReport(

@@ -21,7 +21,7 @@ const MAX_WAIT_SECONDS = 60;
 
 const instructions = `Renders web pages and HTML/CSS animations into WebM or MP4 videos in the user's own Google Chrome.
 Call render_video with a URL, an HTML file path, or a complete HTML document in "html". If the render card is active, it tracks progress and plays the video. Do not embed or attach another player unless asked. Otherwise, when render_video returns status "running", call get_render with the jobId and waitSeconds ${MAX_WAIT_SECONDS} until it finishes, and tell the user the progress.
-Only CSS animations and Web Animations that exist once the page loads are captured; JavaScript timers, canvas, and video are frozen. Get the create_video prompt for the full guide to writing pages for rendering.`;
+The recorder advances main-document CSS and Web Animations, JavaScript timers and requestAnimationFrame on the output timeline. Use elapsed time for canvas and WebGL. Embedded video playback is unsynchronized. Get the create_video prompt for the full guide to writing pages for rendering.`;
 
 /** MCP progress must increase within a request, so encoding counts as one step after the last frame. */
 export function progressOf(job: Job): { progress: number; total: number; message: string } {

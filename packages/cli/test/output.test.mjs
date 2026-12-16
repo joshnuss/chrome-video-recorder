@@ -50,8 +50,10 @@ require('node:fs').writeFileSync(a.at(-1), 'encoded ' + a[a.indexOf('-c:v') + 1]
     return {
       close: async () => {},
       newContext: async () => ({ newPage: async () => ({
-        goto: async () => null, evaluate: async () => {},
-        evaluateHandle: async () => ({ evaluate: async () => 1 }),
+        context: () => ({ newCDPSession: async () => ({ send: async () => {} }) }),
+        addInitScript: async () => {},
+        goto: async () => null,
+        evaluate: async () => 1,
         screenshot: async ({ path }) => writeFile(path, 'png'),
       }) }),
     };

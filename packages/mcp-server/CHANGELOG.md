@@ -1,5 +1,16 @@
 # @chrome-video-recorder/mcp
 
+## 0.3.0
+
+### Minor Changes
+
+- a1835bb: Capture frames in parallel with the CLI's `--workers` option or the MCP `render_video` tool's `workers` parameter. Each worker launches a separate Chrome instance. Both options default to one worker.
+
+### Patch Changes
+
+- Updated dependencies [a1835bb]
+  - chrome-video-recorder@0.5.0
+
 ## 0.2.3
 
 ### Patch Changes

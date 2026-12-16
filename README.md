@@ -1,6 +1,6 @@
 # Chrome Video Recorder
 
-Render web pages, CSS animations and JavaScript scenes to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
+Render web pages and CSS/JS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
 
 ## Sponsors
 
@@ -161,65 +161,14 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 ## How it works
 
-- The main document advances in steps of `1000 / fps` milliseconds, starting at zero. Ten seconds at 120 FPS
-  produces 1,200 frames, even when rendering takes longer than ten seconds.
+- CSS and Web Animations, JS timers and `requestAnimationFrame` share a virtual clock in the main document.
+- Drive canvas and WebGL motion with elapsed time. Frame `n` starts at `n * 1000 / fps` ms.
+- `window.chromeVideoRecorder` accepts a `ready` promise and an async `renderFrame({ time, frame, fps })` hook.
 - Fractional durations round to a whole frame, with a minimum of one frame.
 - PNG frames require temporary disk space and are removed unless `--keep-frames`
   is set. WebM uses VP9 with 4:4:4 color and MP4 uses H.264 with 4:2:0 color, both at CRF 18; output is not lossless.
-- The recorder controls CSS animations, transitions and Web Animations on the
-  default document timeline, including animations created during capture.
-- Before page scripts run, the recorder takes control of `requestAnimationFrame`,
-  `setTimeout`, `setInterval`, their cancellation functions, `performance.now()`,
-  `Date` and `document.timeline.currentTime`. Timers run at their scheduled times,
-  even between frames. Each frame runs one batch of animation callbacks.
-- Embedded video, animated images, workers, iframes, audio and scroll-driven
-  timelines are outside this clock. No audio is recorded.
-
-### Canvas, WebGL and JavaScript
-
-Use elapsed time for motion. For example, this draws a bar that grows by 100 pixels
-per second at any output FPS. A fixed increment per callback would change speed
-when you change FPS.
-
-```html
-<canvas width="1280" height="720"></canvas>
-<script>
-  const ctx = document.querySelector('canvas').getContext('2d');
-  function draw(time) {
-    ctx.fillRect(0, 0, time / 10, 80);
-    requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
-</script>
-```
-
-The same timing applies to Three.js WebGL scenes using
-`renderer.setAnimationLoop(time => ...)`. WebGL availability depends on Chrome
-and its graphics configuration.
-
-### Optional readiness hooks
-
-Network requests, asset decoding and other asynchronous work can finish at
-different times across runs. Set these hooks during page load to tell the recorder
-when it can capture. Ordinary animation loops need neither hook.
-
-```js
-if (window.chromeVideoRecorder) {
-  window.chromeVideoRecorder.ready = loadSceneAssets();
-  window.chromeVideoRecorder.renderFrame = async ({ time, frame, fps }) => {
-    await drawSceneAt(time);
-  };
-}
-```
-
-The recorder awaits `ready` once before frame zero, then waits for fonts and
-images. It calls `renderFrame` after each animation callback batch and awaits
-its result before taking the screenshot. `frame` starts at zero and `time` is
-`frame * 1000 / fps` in milliseconds. Use the hook as the drawing loop or to
-wait for work started by the page. A rejected hook fails the render. Virtual
-time stays fixed while a hook runs, so waiting for another timer or animation
-frame will stall it. Page readiness and each frame have a 30-second real-time
-deadline.
+- Embedded video, animated images, workers, iframes and scroll-driven animations are unsynchronized.
+- No audio is recorded.
 
 ## Development Usage
 

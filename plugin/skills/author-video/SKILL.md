@@ -12,7 +12,7 @@ The recorder advances the main document to each output timestamp, starting at ze
 - CSS keyframes, transitions and Web Animations on the document timeline can start at page load or during recording.
 - JavaScript timers run at their deadlines. `requestAnimationFrame` runs once per output frame. For canvas and WebGL, use the callback timestamp or `performance.now()` in milliseconds to calculate motion. A fixed increment per callback changes speed with output FPS.
 - For asynchronous work, set `window.chromeVideoRecorder.ready` to a promise during load or supply `window.chromeVideoRecorder.renderFrame = async ({ time, frame, fps }) => { ... }`. Guard both with `if (window.chromeVideoRecorder)` for browser previews. The renderer waits for the hook to finish before capturing. Never await a virtual timer or another frame inside a hook.
-- Avoid embedded video, animated images, iframes, workers and scroll-driven animations. Their timelines are unsynchronized.
+- Avoid embedded video, animated images, iframes, Web Workers and scroll-driven animations. Their timelines are unsynchronized.
 
 ## Rules that get videos wrong when skipped
 

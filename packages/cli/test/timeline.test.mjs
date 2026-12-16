@@ -128,13 +128,18 @@ test('render waits for async hooks and records canvas pixels in sync with CSS at
       });
       let ready = false;
       chromeVideoRecorder.ready = task().then(() => { ready = true; });
+      let callbacks = 0;
       function draw(t) {
+        callbacks++;
         ctx.fillRect(0, 0, Math.round(t * 1.2), 10);
         requestAnimationFrame(draw);
       }
       requestAnimationFrame(draw);
+      let nextFrame = 0;
       chromeVideoRecorder.renderFrame = async ({ frame, fps, time }) => {
-        if (!ready || fps !== 120 || time !== performance.now()) throw Error('bad frame');
+        if (!ready || fps !== 120 || time !== performance.now() || frame !== nextFrame++ || callbacks !== frame + 1) {
+          throw Error('bad frame');
+        }
         await task();
         ctx.fillRect(0, 10, frame * 10, 10);
       };
@@ -151,6 +156,14 @@ test('render waits for async hooks and records canvas pixels in sync with CSS at
     }
   }
   assert.equal(JSON.parse(await readFile(join(root, 'test.json'), 'utf8')).animations, 1);
+
+  // An uneven split still needs every callback on each page, including frames it skips capturing.
+  const parallel = await render({ ...options, workers: 5, file: join(root, 'parallel.webm') }, () => {});
+  const parallelPixels = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', parallel, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  assert.deepEqual(parallelPixels, pixels);
+  const report = JSON.parse(await readFile(join(root, 'parallel.json'), 'utf8'));
+  assert.equal(report.workers, 5);
+  assert.equal(report.animations, 1);
 });
 
 test('a WebGL 2 scene reaches the screenshot at the requested frame time', async t => {
@@ -184,7 +197,7 @@ test('a rejected hook fails capture with the author error and cleans up the fram
       if (frame === 1) throw new Error('scene failed to draw');
     };
   </script>`);
-  const { options } = parseOptions([html, '-o', join(root, 'out'), '--fps', '2', '-d', '1']);
+  const { options } = parseOptions([html, '-o', join(root, 'out'), '--fps', '2', '-d', '1', '--workers', '3']);
   await assert.rejects(render(options, () => {}), /scene failed to draw/);
   assert.deepEqual(await readdir(options.output), []);
 });

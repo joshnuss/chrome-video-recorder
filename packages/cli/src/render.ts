@@ -18,6 +18,7 @@ interface OutputPaths {
 }
 
 interface CaptureResult {
+  workers: number;
   animationCount: number;
   renderSeconds: number;
 }
@@ -106,42 +107,61 @@ async function createOutputPaths(options: RenderOptions): Promise<OutputPaths> {
   };
 }
 
+async function closeBrowsers(launches: Promise<Browser>[]): Promise<void> {
+  // Close each instance as soon as it is available, even if another launch failed.
+  // The capture path reports launch errors. Cleanup only reports close errors.
+  const results = await Promise.allSettled(launches.map(async launch => {
+    const browser = await launch.catch(() => undefined);
+    await browser?.close();
+  }));
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+}
+
 async function captureWithChrome(
   options: RenderOptions, framesDirectory: string, log: Logger, signal?: AbortSignal,
 ): Promise<CaptureResult> {
   signal?.throwIfAborted();
-  const browser = await launchChrome(options.headed);
+  const workers = Math.min(options.workers, options.frames);
+  const launches = Array.from({ length: workers }, () => launchChrome(options.headed));
   let closing: Promise<void> | undefined;
-  const closeBrowser = () => closing ??= browser.close();
-  const abort = () => { void closeBrowser().catch(() => {}); };
+  const closeAll = () => closing ??= closeBrowsers(launches);
+  const abort = () => { void closeAll().catch(() => {}); };
   signal?.addEventListener('abort', abort, { once: true });
   return withCleanup(async () => {
     try {
+      const browsers = await Promise.all(launches);
       signal?.throwIfAborted();
-      const context = await browser.newContext({
-        viewport: { width: options.width, height: options.height }, deviceScaleFactor: 1,
-      });
-      const page = await context.newPage();
-      await installTimeline(page);
-      await navigate(page, options.source);
-      await withDeadline(page.evaluate(async () => {
-        await window.chromeVideoRecorder.ready;
-        await document.fonts.ready;
-        await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
-      }), 'page readiness');
+      const pages = await Promise.all(browsers.map(browser => preparePage(browser, options)));
       log(`Rendering ${options.frames} frames: ${options.width} × ${options.height}, ${options.fps} FPS, ${(options.frames / options.fps).toFixed(3)}s video.`, {
         type: 'progress', phase: 'starting', framesRendered: 0, totalFrames: options.frames,
       });
-      return await captureFrames(page, options, framesDirectory, log, signal);
+      return await captureFrames(pages, options, framesDirectory, log, abort, signal);
     } catch (error) {
       // Closing Chrome interrupts pending navigation/evaluation/screenshot calls.
       signal?.throwIfAborted();
       throw error;
     }
   }, async () => {
-    try { await closeBrowser(); }
+    try { await closeAll(); }
     finally { signal?.removeEventListener('abort', abort); }
   }, message => log(message, { type: 'warning' }));
+}
+
+async function preparePage(browser: Browser, options: RenderOptions): Promise<Page> {
+  const context = await browser.newContext({
+    viewport: { width: options.width, height: options.height }, deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+  await installTimeline(page);
+  await navigate(page, options.source);
+  await withDeadline(page.evaluate(async () => {
+    await window.chromeVideoRecorder.ready;
+    await document.fonts.ready;
+    await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
+  }), 'page readiness');
+  return page;
 }
 
 // A page hook may accidentally wait on a virtual timer that cannot fire until
@@ -158,33 +178,49 @@ async function withDeadline<T>(work: Promise<T>, label: string): Promise<T> {
 }
 
 async function captureFrames(
-  page: Page, options: RenderOptions, framesDirectory: string, log: Logger, signal?: AbortSignal,
+  pages: Page[], options: RenderOptions, framesDirectory: string, log: Logger,
+  stop: () => void, signal?: AbortSignal,
 ): Promise<CaptureResult> {
-  let animationCount = 0;
   const { frames: frameCount, fps } = options;
   const started = performance.now();
   let lastUpdate = started;
-  for (let frame = 0; frame < frameCount; frame++) {
-    signal?.throwIfAborted();
-    animationCount = await withDeadline(page.evaluate(
-      sample => window.chromeVideoRecorder.advance(sample),
-      { frame, fps, time: frame * 1000 / fps },
-    ), `frame ${frame}`);
-    await page.screenshot({
-      path: join(framesDirectory, `frame-${String(frame).padStart(8, '0')}.png`),
-      type: 'png', animations: 'allow', caret: 'hide',
-    });
-    // A second of video can take many seconds to capture, especially at high frame rates.
-    const now = performance.now();
-    if (frame === 0 || now - lastUpdate >= 200 || frame + 1 === frameCount) {
-      lastUpdate = now;
-      // The queue worker parses this message to report progress.
-      log(`Rendered ${frame + 1}/${frameCount} frames`, {
-        type: 'progress', phase: 'rendering', framesRendered: frame + 1, totalFrames: frameCount,
+  let framesRendered = 0;
+  let animationCount = 0;
+
+  const workers = pages.map(async (page, worker) => {
+    // Every page must run the intervening callbacks, even for frames captured by another page.
+    for (let frame = 0; frame < frameCount; frame++) {
+      signal?.throwIfAborted();
+      const count = await withDeadline(page.evaluate(
+        sample => window.chromeVideoRecorder.advance(sample),
+        { frame, fps, time: frame * 1000 / fps },
+      ), `frame ${frame}`);
+      if (frame % pages.length !== worker) continue;
+      animationCount = Math.max(animationCount, count);
+      await page.screenshot({
+        path: join(framesDirectory, `frame-${String(frame).padStart(8, '0')}.png`),
+        type: 'png', animations: 'allow', caret: 'hide',
       });
+      // Screenshots can finish out of order. Report completed writes, not frame indices.
+      framesRendered++;
+      const now = performance.now();
+      if (framesRendered === 1 || now - lastUpdate >= 200 || framesRendered === frameCount) {
+        lastUpdate = now;
+        log(`Rendered ${framesRendered}/${frameCount} frames`, {
+          type: 'progress', phase: 'rendering', framesRendered, totalFrames: frameCount,
+        });
+      }
     }
+  });
+  try {
+    await Promise.all(workers);
+  } catch (error) {
+    // Interrupt other pages and drain outstanding PNG writes before removing the directory.
+    stop();
+    await Promise.allSettled(workers);
+    throw error;
   }
-  return { animationCount, renderSeconds: (performance.now() - started) / 1000 };
+  return { workers: pages.length, animationCount, renderSeconds: (performance.now() - started) / 1000 };
 }
 
 async function writeReport(
@@ -193,7 +229,7 @@ async function writeReport(
   const { width, height, fps, duration, frames: frameCount } = options;
   await writeFile(reportPath, JSON.stringify({
     width, height, fps, requestedDuration: duration, duration: frameCount / fps,
-    frames: frameCount, animations: capture.animationCount, renderSeconds: capture.renderSeconds,
+    frames: frameCount, workers: capture.workers, animations: capture.animationCount, renderSeconds: capture.renderSeconds,
     encodingSeconds, firstSampleMs: 0, lastSampleMs: (frameCount - 1) * 1000 / fps,
   }, null, 2) + '\n');
 }

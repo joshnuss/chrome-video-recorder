@@ -28,6 +28,23 @@ test('render_video streams strictly increasing progress, counting encoding as on
   assert.deepEqual(updates, [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]);
 });
 
+test('render_video validates, forwards, and inherits the worker count', async () => {
+  const client = await connect();
+  const source = 'http://workers.example';
+  const render = args => client.callTool({ name: 'render_video', arguments: args });
+  for (const workers of [0, -1, 1.5]) {
+    assert.equal((await render({ source, workers })).isError, true);
+  }
+  const first = await render({ source });
+  assert.equal(first.structuredContent.output, '/videos/workers-1.webm');
+  const parallel = await render({ from: first.structuredContent.id, workers: 3 });
+  assert.equal(parallel.structuredContent.settings.workers, 3);
+  const again = await render({ from: parallel.structuredContent.id });
+  assert.equal(again.structuredContent.output, '/videos/workers-3.webm');
+  const single = await render({ from: again.structuredContent.id, workers: 1 });
+  assert.equal(single.structuredContent.output, '/videos/workers-1.webm');
+});
+
 test('an app gets a job before completion and follows it from the card', async () => {
   const client = await connect({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } });
   const start = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com', duration: 1, fps: 3 } });
@@ -46,7 +63,7 @@ test('renders fail with the CLI message, without the program prefix', async () =
 
 test('cancelling a running render kills the CLI and marks the job cancelled', async () => {
   const { startJob, cancelJob, waitForJob } = await import('../dist/jobs.js');
-  const job = startJob({ source: 'http://hang.example', duration: 1, fps: 3 });
+  const job = startJob({ source: 'http://hang.example', duration: 1, fps: 3, workers: 1 });
   for (let i = 0; i < 50 && job.phase !== 'starting'; i++) await new Promise(r => setTimeout(r, 20));
   assert.equal(job.phase, 'starting');
   cancelJob(job.id);
@@ -120,12 +137,13 @@ test('a new server restores the original card and rebuilds its preview without r
   };
   try {
     execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:size=160x90:duration=1', file]);
-    const render = await call('render_video', { html: '<p>private scene</p>', duration: 1, fps: 3, width: 160, height: 90 });
+    const render = await call('render_video', { html: '<p>private scene</p>', duration: 1, fps: 3, workers: 2, width: 160, height: 90 });
     const jobId = render.structuredContent.id;
     const restored = await call('get_render', { jobId });
     assert.equal(restored.structuredContent?.phase, 'completed');
     assert.equal(restored.structuredContent.output, file);
     assert.equal(restored.structuredContent.settings.width, 160);
+    assert.equal(restored.structuredContent.settings.workers, 2);
     const preview = await call('get_preview', { jobId });
     assert.match(preview.structuredContent.video, /^data:video\/mp4;base64,/);
     assert.equal(preview.structuredContent.thumbnails.length, 10);

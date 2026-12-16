@@ -34,6 +34,7 @@ interface RenderArgs {
   height?: number;
   duration?: number;
   fps?: number;
+  workers?: number;
   outputDir?: string;
   filename?: string;
   format?: 'webm' | 'mp4';
@@ -671,6 +672,7 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
   const [height, setHeight] = useState(initial.height ?? preset?.height ?? 720);
   const [duration, setDuration] = useState(initial.duration ?? 10);
   const [fps, setFps] = useState(initial.fps ?? 60);
+  const [workers, setWorkers] = useState(initial.workers ?? 1);
   const [format, setFormat] = useState(initial.format ?? (initial.filename?.toLowerCase().endsWith('.mp4') ? 'mp4' : 'webm'));
 
   const submit = (event: FormEvent) => {
@@ -678,7 +680,7 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
     // The server reuses the earlier render's page and folder, and gives the video a new dated name.
     onSubmit({
       ...(resolution === 'custom' ? { width, height } : { resolution: resolution as ResolutionName }),
-      duration, fps, format,
+      duration, fps, workers, format,
     });
   };
 
@@ -700,6 +702,11 @@ function RenderForm({ initial, onSubmit, onCancel }: { initial: RenderArgs; onSu
       )}
       <Slider label="Length" unit="s" min={1} max={Math.max(60, initial.duration ?? 0)} step={0.5} marks={[5, 10, 30, 60]} value={duration} onChange={setDuration} />
       <Slider label="Frame rate" unit=" fps" min={1} max={120} step={1} marks={[30, 60, 120]} value={fps} onChange={setFps} />
+      <label>
+        Capture workers
+        <input type="number" min={1} step={1} required value={workers} onChange={e => setWorkers(Number(e.target.value))} />
+        <span className="muted small">Each worker launches a separate Chrome instance. Use 1 for random or live content.</span>
+      </label>
       <label>
         Format
         <select value={format} onChange={e => setFormat(e.target.value as 'webm' | 'mp4')}>
@@ -742,6 +749,7 @@ function details(job: Job, args: RenderArgs): string[] {
   return [
     `Size: ${args.resolution ? `${args.resolution} (${size})` : size}`,
     `Length: ${args.duration ?? 10}s at ${args.fps ?? 60} fps`,
+    `Capture workers: ${args.workers ?? 1}`,
     `Format: ${job.output?.split('.').pop()?.toUpperCase()}`,
     ...(job.startedAt && job.finishedAt ? [`Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}`] : []),
     `Folder: ${job.output?.replace(/[/\\][^/\\]*$/, '')}`,

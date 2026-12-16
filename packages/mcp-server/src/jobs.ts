@@ -18,6 +18,7 @@ export interface RenderRequest {
   height?: number;
   duration: number;
   fps: number;
+  workers: number;
   outputDir?: string;
   filename?: string;
   format?: 'webm' | 'mp4';
@@ -66,8 +67,8 @@ function remember({ job, request }: JobRecord): void {
   try {
     const output = resolve(job.output!);
     const file = statSync(output);
-    const { duration, fps, width, height, resolution, format } = request;
-    const saved = { job: { ...job, output, warnings: [] }, settings: { duration, fps, width, height, resolution, format },
+    const { duration, fps, workers, width, height, resolution, format } = request;
+    const saved = { job: { ...job, output, warnings: [] }, settings: { duration, fps, workers, width, height, resolution, format },
       size: file.size, modified: file.mtimeMs };
     mkdirSync(history, { recursive: true, mode: 0o700 });
     writeFileSync(join(history, `${job.id}.json`), JSON.stringify(saved), { mode: 0o600, flag: 'wx' });
@@ -199,6 +200,7 @@ function cliArgs({ job, request }: JobRecord, source: string): string[] {
     ? ['--resolution', request.resolution]
     : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
   return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
+    '--workers', String(request.workers),
     // An -o ending in .webm or .mp4 is an exact file whose extension sets the format.
     '-o', job.output!,
     ...(request.overwrite ? ['--overwrite'] : []), '--json-progress'];

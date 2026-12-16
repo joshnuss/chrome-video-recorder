@@ -87,6 +87,7 @@ For clients that use `mcpServers`, add this entry to your MCP settings.
 ### Server details
 
 - **Tools** — `render_video`, `get_render`, `cancel_render`
+- **Parallel capture** — Set `workers` on `render_video` (default `1`). Rerenders inherit this setting.
 - **Prompt** — `create_video` helps write HTML/CSS animations.
 - **Output** — `~/Movies/Chrome Video Recorder` on macOS, `~/Videos/Chrome Video Recorder` elsewhere.
 - **Transport** — stdio by default. Use `--http` for Streamable HTTP on port 3001 or `$PORT`.
@@ -126,6 +127,7 @@ cp -R /tmp/chrome-video-recorder/plugin ~/.config/amp/plugins/chrome-video-recor
 | `--height` | `720` | Viewport and video height in pixels |
 | `-d, --duration` | `10` | Video duration in seconds |
 | `--fps` | `120` | Frames per second |
+| `--workers` | `1` | Maximum Chrome instances for parallel capture |
 | `-o, --output` | `./videos` | Output folder, or a `.webm`/`.mp4` file path. The extension picks the format; for folders, file names are generated |
 | `-f, --format` | `webm` | `webm` (VP9, 4:4:4) or `mp4` (H.264, 4:2:0, needs an even width and height) |
 | `--overwrite` | Off | Replace an existing output file |
@@ -163,12 +165,13 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 - Animations are paused and sampled at exact timestamps. Ten seconds at 120 FPS
   produces 1,200 frames, even when rendering takes longer than ten seconds.
+- Each worker runs the full scene independently. Use one worker for live data, unseeded randomness, or side effects.
 - Drive canvas and WebGL motion with elapsed time. Frame `n` starts at `n * 1000 / fps` ms.
 - `window.chromeVideoRecorder` accepts a `ready` promise and an async `renderFrame({ time, frame, fps })` hook.
 - Fractional durations round to a whole frame, with a minimum of one frame.
 - PNG frames require temporary disk space and are removed unless `--keep-frames`
   is set. WebM uses VP9 with 4:4:4 color and MP4 uses H.264 with 4:2:0 color, both at CRF 18; output is not lossless.
-- Embedded video, animated images, workers, iframes and scroll-driven animations are unsynchronized.
+- Embedded video, animated images, Web Workers, iframes and scroll-driven animations are unsynchronized.
 - No audio is recorded.
 
 ## Development Usage

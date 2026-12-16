@@ -161,7 +161,8 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 ## How it works
 
-- CSS and Web Animations, JS timers and `requestAnimationFrame` share a virtual clock in the main document.
+- Animations are paused and sampled at exact timestamps. Ten seconds at 120 FPS
+  produces 1,200 frames, even when rendering takes longer than ten seconds.
 - Drive canvas and WebGL motion with elapsed time. Frame `n` starts at `n * 1000 / fps` ms.
 - `window.chromeVideoRecorder` accepts a `ready` promise and an async `renderFrame({ time, frame, fps })` hook.
 - Fractional durations round to a whole frame, with a minimum of one frame.

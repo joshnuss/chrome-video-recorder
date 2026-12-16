@@ -1,5 +1,13 @@
 # @chrome-video-recorder/mcp
 
+## 0.2.3
+
+### Patch Changes
+
+- 5027705: Render JavaScript timers, animation frames, canvas and WebGL on the output timeline. Track CSS transitions and Web Animations started during capture and await optional page and frame readiness hooks.
+- Updated dependencies [5027705]
+  - chrome-video-recorder@0.4.0
+
 ## 0.2.2
 
 ### Patch Changes

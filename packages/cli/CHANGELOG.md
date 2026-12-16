@@ -1,5 +1,11 @@
 # chrome-video-recorder
 
+## 0.4.0
+
+### Minor Changes
+
+- 5027705: Render JavaScript timers, animation frames, canvas and WebGL on the output timeline. Track CSS transitions and Web Animations started during capture and await optional page and frame readiness hooks.
+
 ## 0.3.1
 
 ### Patch Changes

@@ -24,6 +24,7 @@ npx -y chrome-video-recorder <URL or HTML file> --resolution 1080p --duration 10
 - Stdout holds only the finished video's path. Read it from there and give the user that path.
 - Size: pass `--resolution <preset>` or `--width` and `--height`, never both. Presets: `360p`, `480p`, `720p`, `1080p`, `1440p`, `4k`, `5k`, `8k`, `instagram` (1080×1080), `instagram-portrait` (1080×1350), `instagram-story`, `tiktok`, `youtube-shorts` (all 1080×1920), and `youtube` (1920×1080). Default: 1280×720.
 - `--duration` is the video's length in seconds, not how long rendering takes. `--fps` defaults to 120, which doubles the work compared with 60; use 60 unless the user asks for more, and 30 for a quick draft.
+- `--workers 4` (MCP `workers: 4`) captures screenshots across four isolated Chrome instances. Each instance loads the source and runs the full timeline. Keep the default of 1 for live data, unseeded randomness or pages with side effects.
 
 Rendering is slower than real time, because every frame is a full screenshot. A long or high-resolution render can take many minutes, so run it in the background when your environment allows, and read its progress instead of waiting in silence.
 

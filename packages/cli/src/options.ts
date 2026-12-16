@@ -13,6 +13,7 @@ export interface RenderOptions {
   width: number;
   height: number;
   fps: number;
+  workers: number;
   duration: number;
   frames: number;
   /** Folder for the video and its report. */
@@ -51,6 +52,7 @@ export function parseOptions(args: string[]): Command {
       height: { type: 'string' },
       duration: { type: 'string', short: 'd', default: '10' },
       fps: { type: 'string', default: '120' },
+      workers: { type: 'string', default: '1' },
       output: { type: 'string', short: 'o', default: 'videos' },
       format: { type: 'string', short: 'f' },
       overwrite: { type: 'boolean', default: false },
@@ -77,6 +79,7 @@ export function parseOptions(args: string[]): Command {
     height = values.height !== undefined ? positive('height', values.height, true) : DEFAULT_HEIGHT;
   }
   const fps = positive('fps', values.fps, true);
+  const workers = positive('workers', values.workers, true);
   const duration = positive('duration', values.duration);
   const frames = Math.max(1, Math.round(duration * fps));
   if (!Number.isSafeInteger(frames)) throw new Error('Duration × FPS exceeds the supported frame count.');
@@ -100,7 +103,7 @@ export function parseOptions(args: string[]): Command {
   const source = resolveSource(values.url ?? positionals[0], values.url !== undefined);
 
   const options: RenderOptions = {
-    width, height, fps, duration, frames, source,
+    width, height, fps, workers, duration, frames, source,
     output: fileFormat ? dirname(resolve(values.output)) : resolve(values.output),
     ...(fileFormat && { file: resolve(values.output) }),
     format, overwrite: values.overwrite, headed: values.headed, keepFrames: values['keep-frames'],

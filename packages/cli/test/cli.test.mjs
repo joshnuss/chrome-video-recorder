@@ -32,6 +32,7 @@ test('help and version run without launching the renderer', async () => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /Usage: chrome-video-recorder/);
   assert.match(help.stdout, /-r, --resolution <name>/);
+  assert.match(help.stdout, /--workers <number>.*default: 1/);
   for (const name of RESOLUTION_NAMES) {
     assert.match(help.stdout, new RegExp(`\\b${name}\\b`));
   }
@@ -45,10 +46,11 @@ test('dry-run resolves local source and output against caller cwd, including spa
   try {
     writeFileSync(join(cwd, 'my scene.html'), '<h1>Scene</h1>');
     const result = await run(['my scene.html', '--dry-run', '--width', '1080', '--height', '1920',
-      '--fps', '120', '-d', '10', '-o', 'my renders', '--keep-frames'], cwd);
+      '--fps', '120', '--workers', '4', '-d', '10', '-o', 'my renders', '--keep-frames'], cwd);
     assert.equal(result.status, 0, result.stderr);
     const plan = JSON.parse(result.stdout);
     assert.equal(plan.frames, 1200);
+    assert.equal(plan.workers, 4);
     assert.equal(plan.actualDuration, 10);
     assert.equal(plan.width, 1080);
     assert.equal(plan.height, 1920);
@@ -77,7 +79,16 @@ test('URL input and fractional duration produce a whole-frame plan', async () =>
   const plan = JSON.parse(result.stdout);
   assert.equal(plan.source, 'https://example.com/scene');
   assert.equal(plan.frames, 1);
+  assert.equal(plan.workers, 1);
   assert.equal(plan.actualDuration, 1 / 120);
+});
+
+test('worker counts must be positive integers', () => {
+  for (const value of ['0', '-1', '1.5', 'NaN', 'Infinity', '9007199254740992']) {
+    const result = run(['https://example.com', '--dry-run', '--workers=' + value]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--workers must be a positive integer/);
+  }
 });
 
 test('requires an explicit source and rejects ambiguous URL arguments', async () => {

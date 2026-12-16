@@ -24,6 +24,7 @@ Options:
   --height <pixels>        Viewport/video height (default: 720)
   -d, --duration <sec>     Video duration, not render time (default: 10)
   --fps <number>           Samples/output frames per second (default: 120)
+  --workers <number>       Parallel Chrome instances for deterministic scenes (default: 1)
   -o, --output <path>      Output folder, or a .webm/.mp4 file path (default: ./videos)
   -f, --format <format>    webm or mp4 (default: webm, or the --output extension)
   --overwrite              Replace an existing --output file

@@ -102,6 +102,7 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
       height: z.number().int().positive().optional().describe('Video height in pixels (default 720)'),
       duration: z.number().positive().optional().describe('Video length in seconds, not render time (default 10)'),
       fps: z.number().int().positive().optional().describe('Frames per second (default 60)'),
+      workers: z.number().int().positive().optional().describe('Parallel Chrome instances (default 1). Each loads and runs the scene independently. Use multiple instances only for deterministic scenes.'),
       outputDir: z.string().optional().describe('Folder to save the video in'),
       filename: z.string().regex(/^[^/\\]+\.(webm|mp4)$/i).optional().describe('File name ending in .mp4 or .webm; the extension sets the format. Default: a generated name'),
       format: z.enum(['webm', 'mp4']).optional().describe('Video format when no filename is given (default webm). Use mp4 for QuickTime, phones, and social uploads'),
@@ -132,6 +133,7 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
       ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)),
       duration: given.duration ?? base?.duration ?? 10,
       fps: given.fps ?? base?.fps ?? 60,
+      workers: given.workers ?? base?.workers ?? 1,
     };
     const job = startJob(request);
     // Some hosts deliver tool input to the card only after the first result.

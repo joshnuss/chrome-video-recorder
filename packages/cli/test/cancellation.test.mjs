@@ -63,6 +63,76 @@ test('capture cancellation closes Chrome once and removes frames unless explicit
   }
 });
 
+test('failed or cancelled startup closes all instances, including late launches', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'worker-start-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const originalLaunch = chromium.launch;
+  t.after(() => { chromium.launch = originalLaunch; });
+  const { options } = parseOptions(['http://example.com', '-o', root, '--workers', '3']);
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    const reason = cancel ? new RenderCancelled('SIGINT') : new Error('second launch failed');
+    const closes = [0, 0, 0];
+    let launched = 0;
+    chromium.launch = async () => {
+      const id = launched++;
+      if (id === 1) {
+        await delay(0);
+        if (cancel) controller.abort(reason);
+        else throw reason;
+      }
+      if (id === 2) await delay(10);
+      return { close: async () => { closes[id]++; } };
+    };
+    await assert.rejects(render(options, () => {}, controller.signal), error => error === reason);
+    assert.equal(launched, 3);
+    assert.deepEqual(closes, [1, cancel ? 1 : 0, 1]);
+    assert.deepEqual(await readdir(root), []);
+  }
+});
+
+test('a failed worker closes every Chrome instance and waits for concurrent screenshots before cleanup', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'worker-error-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const originalLaunch = chromium.launch;
+  t.after(() => { chromium.launch = originalLaunch; });
+  const captures = [];
+  let launched = 0;
+  const closes = [0, 0];
+  let finished = false;
+  chromium.launch = async () => {
+    const worker = launched++;
+    return {
+      close: async () => { closes[worker]++; },
+      newContext: async () => ({ newPage: async () => ({
+        context: () => ({ newCDPSession: async () => ({ send: async () => {} }) }),
+        addInitScript: async () => {},
+        goto: async () => null,
+        evaluate: async () => 1,
+        screenshot: async ({ path }) => {
+          captures[worker] = path;
+          // Let the second page start its screenshot before failing the first.
+          await delay(0);
+          if (worker === 0) {
+            assert.equal(captures.length, 2);
+            throw new Error('first screenshot failed');
+          }
+          await writeFile(path, 'frame');
+          finished = true;
+        },
+      }) }),
+    };
+  };
+  const { options } = parseOptions(['http://example.com', '-o', root, '--workers', '8', '--fps', '2', '-d', '1']);
+  await assert.rejects(render(options, () => {}), /first screenshot failed/);
+  assert.equal(launched, 2);
+  assert.deepEqual(closes, [1, 1]);
+  assert.equal(finished, true);
+  assert.match(captures[0], /frame-00000000\.png$/);
+  assert.match(captures[1], /frame-00000001\.png$/);
+  assert.deepEqual(await readdir(root), []);
+});
+
 test('encoding cancellation waits for FFmpeg to stop', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cancel-encode-'));
   const oldPath = process.env.PATH;

@@ -13,7 +13,7 @@ const resolutionLines = Object.entries(RESOLUTIONS)
 const help = `Usage: chrome-video-recorder --url <URL> [options]
        chrome-video-recorder <URL | HTML_FILE> [options]
 
-Render CSS animations at exact frame timestamps, then encode a WebM or MP4 video.
+Render CSS and JavaScript animations at exact frame timestamps, then encode a WebM or MP4 video.
 A source is required. To try the development demo, run npm run dev and pass
 --url http://127.0.0.1:5173/demo.html.
 
@@ -46,7 +46,8 @@ Examples:
 
 Requires Google Chrome and system FFmpeg with libvpx-vp9 (WebM) or libx264 (MP4).
 When --output is a folder, the file name is generated. Rendering may be slower than real time.
-Controls existing main-document CSS/WAAPI animations, not JS timers or video.
+Controls main-document CSS, Web Animations, timers and animation frames.
+Embedded video playback is unsynchronized.
 `;
 
 let log = createLogger(process.argv.slice(2).includes('--json-progress'));

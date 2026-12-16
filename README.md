@@ -1,6 +1,6 @@
 # Chrome Video Recorder
 
-Render web pages and CSS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
+Render web pages and CSS/JS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
 
 ## Sponsors
 
@@ -163,12 +163,12 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 - Animations are paused and sampled at exact timestamps. Ten seconds at 120 FPS
   produces 1,200 frames, even when rendering takes longer than ten seconds.
+- Drive canvas and WebGL motion with elapsed time. Frame `n` starts at `n * 1000 / fps` ms.
+- `window.chromeVideoRecorder` accepts a `ready` promise and an async `renderFrame({ time, frame, fps })` hook.
 - Fractional durations round to a whole frame, with a minimum of one frame.
 - PNG frames require temporary disk space and are removed unless `--keep-frames`
   is set. WebM uses VP9 with 4:4:4 color and MP4 uses H.264 with 4:2:0 color, both at CRF 18; output is not lossless.
-- Only CSS/WAAPI animations found in the main document at capture setup are
-  controlled. JavaScript timers, canvas/WebGL, video, animated images, iframes,
-  scroll-driven animations, and animations created later are not synchronized.
+- Embedded video, animated images, workers, iframes and scroll-driven animations are unsynchronized.
 - No audio is recorded.
 
 ## Development Usage

@@ -13,6 +13,7 @@ export type Phase = 'queued' | 'launching' | 'starting' | 'rendering' | 'encodin
 export interface RenderRequest {
   source?: string;
   html?: string;
+  audio?: string;
   resolution?: string;
   width?: number;
   height?: number;
@@ -201,6 +202,7 @@ function cliArgs({ job, request }: JobRecord, source: string): string[] {
     : ['--width', String(request.width ?? 1280), '--height', String(request.height ?? 720)];
   return [cliPath, source, ...size, '--duration', String(request.duration), '--fps', String(request.fps),
     '--workers', String(request.workers),
+    ...(request.audio ? ['--audio', request.audio] : []),
     // An -o ending in .webm or .mp4 is an exact file whose extension sets the format.
     '-o', job.output!,
     ...(request.overwrite ? ['--overwrite'] : []), '--json-progress'];

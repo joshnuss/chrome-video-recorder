@@ -9,6 +9,8 @@ chrome-video-recorder opens a page in the user's own Google Chrome, advances CSS
 
 If the chrome-video-recorder MCP server's tools are connected, use them instead of running the CLI.
 
+When the user supplies a soundtrack, pass its local path as `audio` on `render_video` or `--audio "voice over.wav"` on the CLI. The track starts at zero. The recorder trims long tracks and pads short ones with silence to preserve the video length. It never captures page audio. Rerenders with `from` reuse the track unless you supply another. The preview starts muted, so open the saved file to check sound.
+
 ## Run it
 
 Run the published CLI with `npx`, so nothing needs installing first:

@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import type { Format } from './options.js';
+import type { Format, RenderOptions } from './options.js';
+
+export const audioEncoder = { webm: 'libopus', mp4: 'aac' };
 
 const codecArgs: Record<Format, string[]> = {
   webm: ['-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-pix_fmt', 'yuv444p', '-deadline', 'good', '-cpu-used', '4'],
@@ -9,7 +11,8 @@ const codecArgs: Record<Format, string[]> = {
 };
 
 export async function encode(
-  directory: string, count: number, fps: number, output: string, format: Format, signal?: AbortSignal,
+  directory: string, output: string, { frames, fps, format, audio }: Pick<RenderOptions, 'frames' | 'fps' | 'format' | 'audio'>,
+  signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
@@ -17,7 +20,12 @@ export async function encode(
     const child = spawn('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
       '-framerate', String(fps), '-start_number', '0',
-      '-i', join(directory, 'frame-%08d.png'), '-frames:v', String(count),
+      '-i', join(directory, 'frame-%08d.png'),
+      // A frame limit can stop FFmpeg before it finishes encoding the audio.
+      ...(audio ? [
+        '-protocol_whitelist', 'file', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
+        '-c:a', audioEncoder[format], '-af', 'apad', '-t', String(frames / fps),
+      ] : ['-frames:v', String(frames)]),
       ...codecArgs[format], output,
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
     let errors = '';

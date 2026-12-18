@@ -242,8 +242,7 @@ button.icon:hover, button.icon.on { color: var(--accent); }
 .manual-copy input { display: block; width: 100%; margin-top: 4px; padding: 6px; }
 .share { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
 .share p { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.share button { justify-content: space-between; padding: 7px 10px; }
-.share svg { width: 13px; height: 13px; color: var(--muted); }
+.share button { gap: 8px; padding: 8px; }
 .info-anchor { position: relative; display: inline-flex; flex-shrink: 0; }
 .tooltip {
   position: absolute;

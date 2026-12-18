@@ -241,6 +241,9 @@ importers:
       '@iconify-icons/lucide':
         specifier: ^2.0.41
         version: 2.0.41
+      '@iconify-icons/simple-icons':
+        specifier: ^2.0.14
+        version: 2.0.14
       '@iconify/react':
         specifier: ^6.0.5
         version: 6.0.5(react@19.3.1)
@@ -594,6 +597,9 @@ packages:
 
   '@iconify-icons/lucide@2.0.41':
     resolution: {integrity: sha512-c89tuNXxRcMEpxjAM3fX4Mea5R0IoHqTYy85k+AUuuYxyAWst7GRYRGiO4LUXNemtbQxZdAcQN41ojxXeNZg6A==}
+
+  '@iconify-icons/simple-icons@2.0.14':
+    resolution: {integrity: sha512-UT55PW/4Mu0DI1UHxhxy/ddplfvKcN+y1xUZz99l2N7vewTZTtscS/PvTcAhCJvmfVwhEkCm2Lx5RnlksRUxyw==}
 
   '@iconify/react@6.0.5':
     resolution: {integrity: sha512-0NVoAnrV5d+yx0uDZysI7cJp8/7WItJOz0TUZknKosgNNVsGF+WLChhWrosxyCKWa8LfWrq7eXJZSUT95LKKMA==}
@@ -1480,6 +1486,10 @@ snapshots:
       hono: 4.13.24
 
   '@iconify-icons/lucide@2.0.41':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-icons/simple-icons@2.0.14':
     dependencies:
       '@iconify/types': 2.0.0
 

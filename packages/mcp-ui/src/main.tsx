@@ -1,7 +1,6 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import check from '@iconify-icons/lucide/check';
 import copy from '@iconify-icons/lucide/copy';
-import externalLink from '@iconify-icons/lucide/external-link';
 import folderOpen from '@iconify-icons/lucide/folder-open';
 import info from '@iconify-icons/lucide/info';
 import maximize from '@iconify-icons/lucide/maximize';
@@ -9,7 +8,13 @@ import minimize from '@iconify-icons/lucide/minimize';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
-import share from '@iconify-icons/lucide/share';
+import share from '@iconify-icons/lucide/share-2';
+import dropbox from '@iconify-icons/simple-icons/dropbox';
+import googleDrive from '@iconify-icons/simple-icons/googledrive';
+import instagram from '@iconify-icons/simple-icons/instagram';
+import tiktok from '@iconify-icons/simple-icons/tiktok';
+import x from '@iconify-icons/simple-icons/x';
+import youtube from '@iconify-icons/simple-icons/youtube';
 // Icon data is bundled, because views can't fetch icons from Iconify's API.
 import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
@@ -65,14 +70,14 @@ interface ToolResult {
 }
 
 const SETUP_URL = 'https://github.com/joshnuss/chrome-video-recorder#setup';
-const destinations = {
-  X: 'https://x.com/compose/post',
-  Instagram: 'https://www.instagram.com/',
-  'Google Drive': 'https://drive.google.com/drive/my-drive',
-  TikTok: 'https://www.tiktok.com/upload',
-  YouTube: 'https://www.youtube.com/upload',
-  Dropbox: 'https://www.dropbox.com/home',
-};
+const destinations = [
+  { label: 'X', icon: x, url: 'https://x.com/compose/post' },
+  { label: 'Instagram', icon: instagram, url: 'https://www.instagram.com/' },
+  { label: 'Google Drive', icon: googleDrive, url: 'https://drive.google.com/drive/my-drive' },
+  { label: 'TikTok', icon: tiktok, url: 'https://www.tiktok.com/upload' },
+  { label: 'YouTube', icon: youtube, url: 'https://www.youtube.com/upload' },
+  { label: 'Dropbox', icon: dropbox, url: 'https://www.dropbox.com/home' },
+];
 const finished = (job?: Job) => job !== undefined && ['completed', 'failed', 'cancelled'].includes(job.phase);
 const jobOf = (result: ToolResult) => (result.structuredContent?.id ? result.structuredContent as unknown as Job : undefined);
 const textOf = (result: ToolResult) => result.content?.find(block => block.type === 'text')?.text ?? 'Something went wrong.';
@@ -548,9 +553,9 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       )}
       {!fullscreen && showShare && (
         <div className="share small" role="group" aria-label="Share video">
-          <p className="muted">Opens the site and your video folder. You choose what to upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
-          {Object.entries(destinations).map(([label, url]) => (
-            <button key={url} onClick={() => openDestination(url)}>{label}<Icon icon={externalLink} /></button>
+          <p className="muted">Opens the site in your browser and shows the file for upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
+          {destinations.map(({ label, icon, url }) => (
+            <button key={url} onClick={() => openDestination(url)}><Icon icon={icon} />{label}</button>
           ))}
         </div>
       )}

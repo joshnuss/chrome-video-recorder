@@ -101,6 +101,7 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
       width: z.number().int().positive().optional().describe('Video width in pixels (default 1280)'),
       height: z.number().int().positive().optional().describe('Video height in pixels (default 720)'),
       duration: z.number().positive().optional().describe('Video length in seconds, not render time (default 10)'),
+      audio: z.string().regex(/\S/).optional().describe('Local audio file path on the server. Long tracks are trimmed and short tracks end in silence. Rerenders reuse the track unless replaced.'),
       fps: z.number().int().positive().optional().describe('Frames per second (default 60)'),
       workers: z.number().int().positive().optional().describe('Parallel Chrome instances (default 1). Each loads and runs the scene independently. Use multiple instances only for deterministic scenes.'),
       outputDir: z.string().optional().describe('Folder to save the video in'),
@@ -128,7 +129,7 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
     // A re-render keeps the earlier page, size, and folder, but always gets a new file name.
     const sizeGiven = given.resolution !== undefined || given.width !== undefined || given.height !== undefined;
     const request = {
-      ...(base && { source: base.source, html: base.html, outputDir: base.outputDir, format: base.format }),
+      ...(base && { source: base.source, html: base.html, audio: base.audio, outputDir: base.outputDir, format: base.format }),
       ...(base && !sizeGiven && { resolution: base.resolution, width: base.width, height: base.height }),
       ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)),
       duration: given.duration ?? base?.duration ?? 10,

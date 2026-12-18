@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { statSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { resolveResolution } from './resolutions.js';
 import { resolveSource } from './source.js';
@@ -21,6 +22,7 @@ export interface RenderOptions {
   /** Exact video path when -o names a .webm or .mp4 file; otherwise the name is generated. */
   file?: string;
   format: Format;
+  audio?: string;
   overwrite: boolean;
   headed: boolean;
   keepFrames: boolean;
@@ -55,6 +57,7 @@ export function parseOptions(args: string[]): Command {
       workers: { type: 'string', default: '1' },
       output: { type: 'string', short: 'o', default: 'videos' },
       format: { type: 'string', short: 'f' },
+      audio: { type: 'string' },
       overwrite: { type: 'boolean', default: false },
       headed: { type: 'boolean', default: false },
       'keep-frames': { type: 'boolean', default: false },
@@ -101,9 +104,14 @@ export function parseOptions(args: string[]): Command {
   }
 
   const source = resolveSource(values.url ?? positionals[0], values.url !== undefined);
+  const audio = values.audio === undefined ? undefined : resolve(values.audio);
+  if (audio && !statSync(audio, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`--audio must point to a local file: ${audio}`);
+  }
 
   const options: RenderOptions = {
     width, height, fps, workers, duration, frames, source,
+    ...(audio && { audio }),
     output: fileFormat ? dirname(resolve(values.output)) : resolve(values.output),
     ...(fileFormat && { file: resolve(values.output) }),
     format, overwrite: values.overwrite, headed: values.headed, keepFrames: values['keep-frames'],

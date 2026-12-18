@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { encode } from './encode.js';
+import { audioEncoder, encode } from './encode.js';
 import type { Format, RenderOptions } from './options.js';
 
 import { createLogger, type Logger } from './progress.js';
@@ -25,7 +25,7 @@ interface CaptureResult {
 
 export async function render(options: RenderOptions, log: Logger = createLogger(false), signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
-  checkDependencies(options.format);
+  checkDependencies(options.format, options.audio);
   const files = await createOutputPaths(options);
 
   const output = await withCleanup(async () => {
@@ -37,7 +37,7 @@ export async function render(options: RenderOptions, log: Logger = createLogger(
     const encodingStarted = performance.now();
     // Encode beside the frames, then move it into place, so a failure never leaves a partial video.
     const encoded = join(files.framesDirectory, `video.${options.format}`);
-    await encode(files.framesDirectory, options.frames, options.fps, encoded, options.format, signal);
+    await encode(files.framesDirectory, encoded, options, signal);
     await rename(encoded, files.video);
     const encodingSeconds = (performance.now() - encodingStarted) / 1000;
     await writeReport(options, files.report, capture, encodingSeconds);
@@ -68,12 +68,19 @@ const encoders: Record<Format, { name: string; codec: string }> = {
   mp4: { name: 'libx264', codec: 'H.264' },
 };
 
-function checkDependencies(format: Format): void {
+function checkDependencies(format: Format, audio?: string): void {
   const list = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' });
   if (list.error || list.status !== 0) throw new Error(`FFmpeg is required. ${ffmpegInstall}`);
   const { name, codec } = encoders[format];
   if (!new RegExp(`\\b${name}\\b`).test(list.stdout)) {
     throw new Error(`This FFmpeg cannot encode ${codec} (${name} is missing). ${ffmpegInstall}`);
+  }
+  if (audio) {
+    const probe = spawnSync('ffmpeg', [
+      '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', audio,
+      '-map', '0:a:0', '-frames:a', '1', '-c:a', audioEncoder[format], '-f', 'null', '-',
+    ], { encoding: 'utf8', timeout: 10000 });
+    if (probe.status !== 0) throw new Error(`Cannot encode --audio ${audio}: ${probe.error?.message ?? probe.stderr}`);
   }
 }
 

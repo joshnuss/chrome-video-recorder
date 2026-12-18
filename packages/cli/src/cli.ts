@@ -27,6 +27,7 @@ Options:
   --workers <number>       Parallel Chrome instances for deterministic scenes (default: 1)
   -o, --output <path>      Output folder, or a .webm/.mp4 file path (default: ./videos)
   -f, --format <format>    webm or mp4 (default: webm, or the --output extension)
+  --audio <file>           Local audio track, trimmed or padded with silence to fit the video
   --overwrite              Replace an existing --output file
   --headed                 Show Chrome while rendering
   --keep-frames            Keep the individual PNG screenshots
@@ -42,7 +43,7 @@ Examples:
   chrome-video-recorder --url http://localhost:5173 --resolution 1080p --fps 120 --duration 10
   chrome-video-recorder --url http://localhost:5173 -r instagram
   chrome-video-recorder ./scene.html -o ./renders --keep-frames
-  chrome-video-recorder ./scene.html -r tiktok -o intro.mp4
+  chrome-video-recorder ./scene.html -r tiktok --audio music.mp3 -o intro.mp4
   chrome-video-recorder http://localhost:5173 --width 1080 --height 1920
 
 Requires Google Chrome and system FFmpeg with libvpx-vp9 (WebM) or libx264 (MP4).

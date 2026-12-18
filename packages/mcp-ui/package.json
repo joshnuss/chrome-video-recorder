@@ -12,6 +12,7 @@
   "license": "MIT",
   "dependencies": {
     "@iconify-icons/lucide": "^2.0.41",
+    "@iconify-icons/simple-icons": "^2.0.14",
     "@iconify/react": "^6.0.5",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "react": "^19.3.1",

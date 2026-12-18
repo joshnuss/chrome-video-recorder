@@ -103,6 +103,41 @@ export async function createPreview(file: string, duration: number): Promise<Pre
 
 const run = promisify(execFile);
 
+/** Use the desktop's file-copy format so the original video stays on disk until paste. */
+export async function copyVideo(file: string): Promise<void> {
+  if (!(await stat(file)).isFile()) throw new Error('Video unavailable');
+  if (process.platform === 'darwin') {
+    await run('osascript', ['-l', 'JavaScript', '-e', `
+      ObjC.import('AppKit');
+      function run(argv) {
+        const files = $.NSArray.arrayWithObject($.NSURL.fileURLWithPath(argv[0]));
+        const board = $.NSPasteboard.generalPasteboard;
+        board.clearContents;
+        if (!board.writeObjects(files)) throw Error('Copy failed');
+      }`, file], { timeout: 5000 });
+    return;
+  }
+  if (process.platform === 'win32') {
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      Add-Type -AssemblyName System.Windows.Forms
+      $files = New-Object System.Collections.Specialized.StringCollection
+      [void]$files.Add($env:CVR_VIDEO)
+      [System.Windows.Forms.Clipboard]::SetFileDropList($files)`],
+    { env: { ...process.env, CVR_VIDEO: file }, windowsHide: true, timeout: 5000 });
+    return;
+  }
+  const [command, args] = process.env.WAYLAND_DISPLAY ? ['wl-copy', ['--type', 'text/uri-list']]
+    : ['xclip', ['-selection', 'clipboard', '-t', 'text/uri-list']];
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000, windowsHide: true });
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve() : reject(new Error('Clipboard unavailable')));
+    child.stdin.on('error', reject);
+    child.stdin.end(`${pathToFileURL(file).href}\r\n`);
+  });
+}
+
 /** Ask the desktop to select the video, falling back to its folder on Linux. */
 export async function revealFile(file: string): Promise<void> {
   if (process.platform === 'linux') {

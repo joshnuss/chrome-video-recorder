@@ -220,16 +220,18 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const note = playerNote ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [copyState, setCopyState] = useState<'copying' | 'copied' | 'path' | 'manual'>();
-  const copyLabel = copyState === 'copied' ? 'Video file copied' : 'Copy video file';
+  const [copyState, setCopyState] = useState<'copied' | 'path' | 'manual'>();
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
-  const [trim, setTrim] = useState<{ start: number; end: number }>();
-  const [sending, setSending] = useState(false);
+  const [trim, setTrim] = useState<{ start: number; end: number; clip?: Job }>();
+  const [exporting, setExporting] = useState(false);
+  const exportDisabled = exporting || (trim && trim.end - trim.start === job.totalFrames);
+  const copyLabel = copyState === 'copied' ? 'Video file copied' : trim ? 'Copy selection' : 'Copy video file';
+  const shareLabel = trim ? 'Share selection' : 'Share video';
   const fps = args.fps ?? 60;
   const start = trim ? trim.start / fps : 0;
   const end = trim ? trim.end / fps : 0;
@@ -360,35 +362,34 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     return () => clearTimeout(timer);
   }, [copyState]);
 
-  const copyFile = async () => {
-    setCopyState('copying');
-    const result = await app.callServerTool({ name: 'copy_output', arguments: { jobId: job.id } }).catch(() => null);
+  const copyFile = async (target: Job) => {
+    const result = await app.callServerTool({ name: 'copy_output', arguments: { jobId: target.id } }).catch(() => null);
     if (result && !result.isError) return setCopyState('copied');
     try {
-      await navigator.clipboard.writeText(job.output!);
+      await navigator.clipboard.writeText(target.output!);
       setCopyState('path');
     } catch {
       setCopyState('manual');
     }
   };
 
-  const reveal = async () => {
+  const reveal = async (target: Job) => {
     setNote(undefined);
     try {
-      const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: job.id } }) as ToolResult;
+      const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: target.id } }) as ToolResult;
       if (result.isError) setNote(textOf(result));
     } catch {
-      setNote(`Could not open the folder. Video saved at ${job.output}`);
+      setNote(`Could not open the folder. Video saved at ${target.output}`);
     }
   };
-  const openDestination = async (url: string) => {
+  const openDestination = async (target: Job, url: string) => {
     const result = await app.openLink({ url }).catch(() => null);
     if (!result || result.isError) {
-      setNote(`Open ${url} in your browser, then use Show in folder to find the video.`);
+      setNote(`Open ${url} in your browser and upload ${target.output}`);
       return;
     }
     setShowShare(false);
-    await reveal();
+    await reveal(target);
   };
   const name = job.output?.split(/[/\\]/).pop();
 
@@ -454,22 +455,36 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     if (trim && playing && (currentTime >= end || currentTime < start)) seek(start);
   }, [trim, playing, currentTime, start, end]);
 
-  const saveClip = async () => {
-    setSending(true);
-    if (playing) togglePlay();
-    const text = `Save this selection as a new clip: call trim_video with ${JSON.stringify({ jobId: job.id, start, end })}.`;
+  const exportVideo = async (action: (target: Job) => void | Promise<void>) => {
+    setExporting(true);
+    setCopyState(undefined);
+    setNote(undefined);
     try {
-      const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-      if (result.isError) setNote(`Send this in chat: ${text}`);
-      else {
-        setTrim(undefined);
-        setNote('Clip requested. The original stays here.');
+      if (!trim) return await action(job);
+      if (playing) togglePlay();
+      if (trim.clip) return await action(trim.clip);
+
+      let result = await app.callServerTool({ name: 'trim_video', arguments: { jobId: job.id, start, end } }) as ToolResult;
+      let clip = jobOf(result);
+      while (clip && !finished(clip) && !result.isError) {
+        result = await app.callServerTool({ name: 'get_render', arguments: { jobId: clip.id, waitSeconds: 5 } }) as ToolResult;
+        clip = jobOf(result);
       }
+      if (result.isError || clip?.phase !== 'completed' || !clip.output) return setNote(textOf(result));
+      // Copy, Share and Save reuse the same file until either handle moves.
+      setTrim({ ...trim, clip });
+      await action(clip);
     } catch {
-      setNote(`Send this in chat: ${text}`);
+      setNote('Could not export the selection. Check the video folder and try again.');
     } finally {
-      setSending(false);
+      setExporting(false);
     }
+  };
+  const closeTrim = () => {
+    setTrim(undefined);
+    setCopyState(undefined);
+    setShowShare(false);
+    setNote(undefined);
   };
   const scrubEnd = () => {
     if (wasPlayingRef.current) {
@@ -550,12 +565,14 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
             </div>
             {(['start', 'end'] as const).map(edge => (
               <input key={edge} className={`trim-handle ${edge}`} type="range" aria-label={`Trim ${edge}`}
-                aria-valuetext={`${(trim[edge] / fps).toFixed(3)} seconds`} min={0} max={job.totalFrames} value={trim[edge]} disabled={sending}
+                aria-valuetext={`${(trim[edge] / fps).toFixed(3)} seconds`} min={0} max={job.totalFrames} value={trim[edge]} disabled={exporting}
                 onChange={event => {
                   if (playing) togglePlay();
                   const value = event.target.valueAsNumber;
                   const frame = edge === 'start' ? Math.min(value, trim.end - 1) : Math.max(value, trim.start + 1);
-                  setTrim({ ...trim, [edge]: frame });
+                  setCopyState(undefined);
+                  setNote(undefined);
+                  setTrim({ start: trim.start, end: trim.end, [edge]: frame });
                   // Seek inside the retained frame, away from rounded container timestamps.
                   seek((edge === 'start' ? frame + 0.5 : frame - 0.5) / fps);
                 }} />
@@ -566,13 +583,13 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       {trim && <div className="trim-times small"><span>{start.toFixed(3)}s</span><strong>{Number((end - start).toFixed(3))}s selected</strong><span>{end.toFixed(3)}s</span></div>}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
-        <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={copyState === 'copying'} onClick={copyFile}>
+        <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={exportDisabled} onClick={() => exportVideo(copyFile)}>
           <Icon icon={copyState === 'copied' ? check : copy} />
         </button>
-        <button className={`icon${showShare ? ' on' : ''}`} title="Share video" aria-label="Share video" aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
+        <button className={`icon${showShare ? ' on' : ''}`} title={shareLabel} aria-label={shareLabel} disabled={exportDisabled} aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
           <Icon icon={share} />
         </button>
-        <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
+        <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal(job)}><Icon icon={folderOpen} /></button>
         <span className="info-anchor" ref={infoRef}>
           <button
             className={`icon${showInfo ? ' on' : ''}`}
@@ -598,26 +615,32 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       {!fullscreen && copyState === 'path' && <p role="status" className="muted small">Couldn’t copy the file. Copied its path instead.</p>}
       {!fullscreen && copyState === 'manual' && (
         <label className="manual-copy small">Couldn’t copy the file. Select and copy its path:
-          <input readOnly value={job.output} onFocus={event => event.target.select()} />
+          <input readOnly value={(trim?.clip ?? job).output} onFocus={event => event.target.select()} />
         </label>
       )}
       {!fullscreen && showShare && (
-        <div className="share small" role="group" aria-label="Share video">
-          <p className="muted">Opens the site in your browser and shows the file for upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
+        <div className="share small" role="group" aria-label={shareLabel}>
+          <p className="muted">Opens the site in your browser and shows {trim ? 'the selected clip' : 'the file'} for upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
           {destinations.map(({ label, icon, url }) => (
-            <button key={url} onClick={() => openDestination(url)}><Icon icon={icon} />{label}</button>
+            <button key={url} disabled={exportDisabled} onClick={() => exportVideo(target => openDestination(target, url))}><Icon icon={icon} />{label}</button>
           ))}
         </div>
       )}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
-      {note && <p className="muted small">{note}</p>}
+      {exporting && trim && !trim.clip ? <p role="status" className="muted small">Preparing clip…</p>
+        : note && <p role="status" className="muted small export-note">{note}</p>}
       <div className="actions end">
         {trim ? <>
-          <button disabled={sending} onClick={() => { setTrim(undefined); setNote(undefined); }}>Cancel</button>
-          <button className="primary" disabled={sending || trim.end - trim.start === job.totalFrames} onClick={saveClip}>Save</button>
+          <button disabled={exporting} onClick={closeTrim}>Cancel</button>
+          <button className="primary" disabled={exportDisabled} onClick={() => exportVideo(clip => {
+            closeTrim();
+            setNote(`Clip saved to ${clip.output}`);
+          })}>Save</button>
         </> : <>
-          {hasTimeline && job.totalFrames > 1 && <button onClick={() => {
+          {hasTimeline && job.totalFrames > 1 && <button disabled={exporting} onClick={() => {
             if (playing) togglePlay();
+            setShowShare(false);
+            setCopyState(undefined);
             setNote(undefined);
             setTrim({ start: 0, end: job.totalFrames });
           }}><Icon icon={scissors} />Trim</button>}

@@ -150,6 +150,7 @@ test('render_video from an earlier job reuses its page and size, replacing only 
 
 test('trim_video cuts non-keyframes into a separate playable file and keeps audio', async t => {
   const client = await connect();
+  const card = await connect({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } });
   const dir = mkdtempSync(join(tmpdir(), 'cvr-trim-'));
   t.after(() => { delete process.env.TEST_VIDEO; rmSync(dir, { recursive: true, force: true }); });
   for (const format of ['mp4', 'webm']) {
@@ -180,7 +181,10 @@ test('trim_video cuts non-keyframes into a separate playable file and keeps audi
     assert.ok(Math.abs(audio.length / 16000 - 2 / 3) < 0.05);
     assert.deepEqual(readFileSync(file), original);
     assert.equal((await client.callTool({ name: 'get_preview', arguments: { jobId: clip.id } })).structuredContent.thumbnails.length, 10);
-    const first = await trim(0, 1 / 3);
+    const pending = await card.callTool({ name: 'trim_video', arguments: { jobId, start: 0, end: 1 / 3 } });
+    assert.equal(pending.structuredContent.status, 'running');
+    const first = await card.callTool({ name: 'get_render', arguments: { jobId: pending.structuredContent.id, waitSeconds: 5 } });
+    assert.equal(first.structuredContent.phase, 'completed');
     const frame = colors(first.structuredContent.output);
     assert.equal(frame.length, 3);
     assert.ok(frame[0] > 230);

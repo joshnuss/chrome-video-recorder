@@ -3,4 +3,4 @@
 "chrome-video-recorder": patch
 ---
 
-Trim a finished video from the filmstrip or with `trim_video`. FFmpeg saves the selected frames as a new clip without rendering the page again.
+Save, copy or share a filmstrip selection directly from the video card, or use `trim_video` in chat. FFmpeg creates a separate clip without rendering the page again.

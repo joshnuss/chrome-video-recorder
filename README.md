@@ -86,7 +86,8 @@ For clients that use `mcpServers`, add this entry to your MCP settings.
 
 ### Server details
 
-- **Tools** — `render_video`, `get_render`, `cancel_render`
+- **Tools** — `render_video`, `trim_video`, `get_render`, `cancel_render`
+- **Trim** — Choose Trim on a finished card, drag the filmstrip handles or use the arrow keys, then choose Save clip. The chat calls `trim_video` with `jobId`, `start` and `end` in seconds (end exclusive). FFmpeg saves a new file beside the original without launching Chrome.
 - **Parallel capture** — Set `workers` on `render_video` (default `1`). Rerenders inherit this setting.
 - **Prompt** — `create_video` helps write HTML/CSS animations.
 - **Output** — `~/Movies/Chrome Video Recorder` on macOS, `~/Videos/Chrome Video Recorder` elsewhere.

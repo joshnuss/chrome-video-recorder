@@ -83,6 +83,7 @@ test('render_video opens the view, and the view-only tools stay hidden from the 
   const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
   const uri = byName.render_video._meta.ui.resourceUri;
   assert.equal(uri, 'ui://chrome-video-recorder/v2/render.html');
+  assert.equal(byName.trim_video._meta.ui.resourceUri, uri);
   assert.deepEqual(byName.get_preview._meta.ui.visibility, ['app']);
   assert.deepEqual(byName.reveal_output._meta.ui.visibility, ['app']);
   const { contents } = await client.readResource({ uri });
@@ -101,6 +102,47 @@ test('render_video from an earlier job reuses its page and size, replacing only 
     { source: 'http://example.com', resolution: '360p', duration: 1, fps: 2 });
   const missing = await client.callTool({ name: 'render_video', arguments: { from: 'nope' } });
   assert.equal(missing.isError, true);
+});
+
+test('trim_video cuts non-keyframes into a separate playable file and keeps audio', async t => {
+  const client = await connect();
+  const dir = mkdtempSync(join(tmpdir(), 'cvr-trim-'));
+  t.after(() => { delete process.env.TEST_VIDEO; rmSync(dir, { recursive: true, force: true }); });
+  for (const format of ['mp4', 'webm']) {
+    const file = join(dir, `original.${format}`);
+    process.env.TEST_VIDEO = file;
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i',
+      'color=red:s=160x90:r=3:d=1,drawbox=color=blue:t=fill:enable=gte(n\\,1)',
+      '-f', 'lavfi', '-i', 'sine=duration=1', '-g', '30', file]);
+    const original = readFileSync(file);
+    const render = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com', duration: 1, fps: 3 } });
+    const jobId = render.structuredContent.id;
+    const trim = (start, end) => client.callTool({ name: 'trim_video', arguments: { jobId, start, end } });
+    for (const [start, end] of [[-1, 1], [1, 0.5], [0, 1.1], [0.34, 0.35]]) {
+      assert.equal((await trim(start, end)).isError, true);
+    }
+    const result = await trim(1 / 3, 1);
+    assert.equal(result.isError, false, result.content[0].text);
+    const clip = result.structuredContent;
+    assert.notEqual(clip.id, jobId);
+    assert.notEqual(clip.output, file);
+    assert.ok(clip.output.startsWith(dir) && clip.output.endsWith(`.${format}`));
+    assert.equal(clip.settings.duration, 2 / 3);
+    const colors = path => execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    const pixels = colors(clip.output);
+    assert.equal(pixels.length, 6);
+    assert.ok(pixels[2] > 230 && pixels[5] > 230);
+    const audio = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', clip.output, '-map', '0:a', '-ar', '8000', '-ac', '1', '-f', 's16le', '-']);
+    assert.ok(Math.abs(audio.length / 16000 - 2 / 3) < 0.05);
+    assert.deepEqual(readFileSync(file), original);
+    assert.equal((await client.callTool({ name: 'get_preview', arguments: { jobId: clip.id } })).structuredContent.thumbnails.length, 10);
+    const first = await trim(0, 1 / 3);
+    const frame = colors(first.structuredContent.output);
+    assert.equal(frame.length, 3);
+    assert.ok(frame[0] > 230);
+    rmSync(file);
+    assert.equal((await trim(0, 1)).isError, true);
+  }
 });
 
 test('a new server restores the original card and rebuilds its preview without rendering again', async () => {

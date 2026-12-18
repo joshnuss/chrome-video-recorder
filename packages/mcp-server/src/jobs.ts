@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { constants, copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { trimVideo } from 'chrome-video-recorder/dist/encode.js';
 import type { RenderEvent } from 'chrome-video-recorder/dist/progress.js';
 
 export type Phase = 'queued' | 'launching' | 'starting' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';
@@ -27,6 +28,7 @@ export interface RenderRequest {
 
 export interface Job {
   id: string;
+  trim?: { jobId: string; startFrame: number };
   phase: Phase;
   framesRendered: number;
   totalFrames: number;
@@ -43,6 +45,7 @@ interface JobRecord {
   job: Job;
   request: RenderRequest;
   child?: ChildProcess;
+  encoder?: AbortController;
   cancelRequested: boolean;
   listeners: Set<() => void>;
 }
@@ -104,9 +107,9 @@ function datedOutput(request: RenderRequest): string {
 const queue: JobRecord[] = [];
 let running: JobRecord | undefined;
 
-export function startJob(request: RenderRequest): Job {
+export function startJob(request: RenderRequest, trim?: Job['trim']): Job {
   const job: Job = {
-    id: randomUUID(), phase: 'queued', framesRendered: 0,
+    id: randomUUID(), trim, phase: 'queued', framesRendered: 0,
     totalFrames: Math.max(1, Math.round(request.duration * request.fps)),
     warnings: [], createdAt: Date.now(),
     // Named up front, so the view can show where the video goes while it renders.
@@ -132,6 +135,7 @@ export function cancelJob(id: string): Job | undefined {
   if (!record || isFinished(record.job)) return record?.job;
   record.cancelRequested = true;
   if (record.child) record.child.kill('SIGTERM');
+  else if (record.encoder) record.encoder.abort();
   else {
     queue.splice(queue.indexOf(record), 1);
     update(record, { phase: 'cancelled', finishedAt: Date.now() });
@@ -176,9 +180,21 @@ async function runNext(): Promise<void> {
   if (!record) return;
   running = record;
   // The CLI emits nothing while Chrome launches and the page loads.
-  update(record, { phase: 'launching', startedAt: Date.now() });
+  const { job, request } = record;
+  update(record, { phase: job.trim ? 'encoding' : 'launching', startedAt: Date.now() });
   let sceneDir: string | undefined;
   try {
+    if (job.trim) {
+      const input = savedRender(job.trim.jobId)?.job.output;
+      if (!input) throw new Error('The original video was moved or replaced.');
+      record.encoder = new AbortController();
+      sceneDir = await mkdtemp(join(dirname(job.output!), '.trim-'));
+      const clip = join(sceneDir, `clip.${request.format}`);
+      await trimVideo(input, job.trim.startFrame, job.totalFrames, request.fps, clip, request.format!, record.encoder.signal);
+      await copyFile(clip, job.output!, constants.COPYFILE_EXCL);
+      update(record, { phase: 'completed', framesRendered: job.totalFrames, finishedAt: Date.now() });
+      return;
+    }
     let source = record.request.source!;
     if (record.request.html !== undefined) {
       sceneDir = await mkdtemp(join(tmpdir(), 'chrome-video-recorder-'));
@@ -187,7 +203,8 @@ async function runNext(): Promise<void> {
     }
     await runCli(record, source);
   } catch (error) {
-    update(record, { phase: 'failed', error: error instanceof Error ? error.message : String(error), finishedAt: Date.now() });
+    if (record.cancelRequested) update(record, { phase: 'cancelled', finishedAt: Date.now() });
+    else update(record, { phase: 'failed', error: error instanceof Error ? error.message : String(error), finishedAt: Date.now() });
   } finally {
     if (sceneDir) await rm(sceneDir, { recursive: true, force: true });
     running = undefined;

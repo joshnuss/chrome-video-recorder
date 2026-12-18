@@ -6,6 +6,7 @@ import minimize from '@iconify-icons/lucide/minimize';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
+import scissors from '@iconify-icons/lucide/scissors';
 // Icon data is bundled, because views can't fetch icons from Iconify's API.
 import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
@@ -42,6 +43,7 @@ interface RenderArgs {
 
 interface Job {
   id: string;
+  trim?: { jobId: string; startFrame: number };
   phase: 'queued' | 'launching' | 'starting' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';
   framesRendered: number;
   totalFrames: number;
@@ -140,7 +142,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
       setNote('This app could not start a new render. Ask for one in the chat.');
     }
   };
-  const edit = jobId ? () => { setNote(undefined); setEditing(true); } : undefined;
+  const edit = jobId && !job?.trim ? () => { setNote(undefined); setEditing(true); } : undefined;
 
   if (editing) return <RenderForm initial={args} onSubmit={rerender} onCancel={() => setEditing(false)} />;
   if (failure || job?.phase === 'failed') return <Failed app={app} message={failure ?? job?.error ?? 'The render failed.'} note={note} onEdit={edit} />;
@@ -149,11 +151,11 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
       <main className="card">
         <h2>Render cancelled</h2>
         {note && <p className="muted small">{note}</p>}
-        <div className="actions end"><button onClick={edit}><Icon icon={rotateCcw} />Re-render</button></div>
+        {edit && <div className="actions end"><button onClick={edit}><Icon icon={rotateCcw} />Re-render</button></div>}
       </main>
     );
   }
-  if (job?.phase === 'completed') return <Completed app={app} job={job} args={args} note={note} onEdit={edit!} />;
+  if (job?.phase === 'completed') return <Completed key={job.id} app={app} job={job} args={args} note={note} onEdit={edit} />;
   return <Progress app={app} args={args} job={job} />;
 }
 
@@ -193,7 +195,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   );
 }
 
-function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit: () => void }) {
+function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit?: () => void }) {
   const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; thumbnails?: string[]; frames?: string[] }>();
   const video = preview?.localVideo ?? preview?.video;
   const [useFrames, setUseFrames] = useState(false);
@@ -206,6 +208,11 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
+  const [trim, setTrim] = useState<{ start: number; end: number }>();
+  const [sending, setSending] = useState(false);
+  const fps = args.fps ?? 60;
+  const start = trim ? trim.start / fps : 0;
+  const end = trim ? trim.end / fps : 0;
   const cardRef = useRef<HTMLElement>(null);
   const infoRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -338,7 +345,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   };
   const name = job.output?.split(/[/\\]/).pop();
 
-  const duration = videoDuration ?? args.duration ?? 10;
+  const duration = trim ? job.totalFrames / fps : videoDuration ?? args.duration ?? 10;
   const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
   const aspect = (args.width ?? preset?.width ?? 1280) / (args.height ?? preset?.height ?? 720);
   const frames = preview?.frames;
@@ -382,6 +389,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   };
   const togglePlay = () => {
     const video = videoRef.current;
+    if (trim && !playing && (currentTime < start || currentTime >= end)) seek(start);
     if (!video) return setPlaying(active => !active);
     if (video.paused || video.ended) play(video);
     else video.pause();
@@ -391,10 +399,30 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     if (playing) togglePlay();
   };
   const seek = (time: number) => {
-    const clamped = Math.max(0, Math.min(duration, time));
-    setCurrentTime(clamped);
+    setCurrentTime(time);
     setScrubbed(true);
-    if (videoRef.current) videoRef.current.currentTime = clamped;
+    if (videoRef.current) videoRef.current.currentTime = time;
+  };
+  useEffect(() => {
+    if (trim && playing && (currentTime >= end || currentTime < start)) seek(start);
+  }, [trim, playing, currentTime, start, end]);
+
+  const saveClip = async () => {
+    setSending(true);
+    if (playing) togglePlay();
+    const text = `Save this selection as a new clip: call trim_video with ${JSON.stringify({ jobId: job.id, start, end })}.`;
+    try {
+      const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+      if (result.isError) setNote(`Send this in chat: ${text}`);
+      else {
+        setTrim(undefined);
+        setNote('Clip requested. The original stays here.');
+      }
+    } catch {
+      setNote(`Send this in chat: ${text}`);
+    } finally {
+      setSending(false);
+    }
   };
   const scrubEnd = () => {
     if (wasPlayingRef.current) {
@@ -457,18 +485,38 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         )}
       </div>
       {hasTimeline && preview?.thumbnails && (
-        <Timeline
-          thumbnails={preview.thumbnails}
-          aspect={aspect}
-          duration={duration}
-          currentTime={currentTime}
-          playing={playing}
-          onSeek={seek}
-          onScrubStart={scrubStart}
-          onScrubEnd={scrubEnd}
-          onTogglePlay={playable ? togglePlay : undefined}
-        />
+        <div className={trim ? 'trim-track' : undefined}>
+          <Timeline
+            thumbnails={preview.thumbnails}
+            aspect={aspect}
+            duration={duration}
+            currentTime={currentTime}
+            playing={playing}
+            onSeek={time => seek(Math.max(start, Math.min(trim ? (trim.end - 1) / fps : duration, time)))}
+            onScrubStart={scrubStart}
+            onScrubEnd={scrubEnd}
+            onTogglePlay={playable ? togglePlay : undefined}
+          />
+          {trim && <>
+            <div className="trim-mask">
+              <div className="trim-window" style={{ left: `${100 * trim.start / job.totalFrames}%`, right: `${100 * (1 - trim.end / job.totalFrames)}%` }} />
+            </div>
+            {(['start', 'end'] as const).map(edge => (
+              <input key={edge} className={`trim-handle ${edge}`} type="range" aria-label={`Trim ${edge}`}
+                aria-valuetext={`${(trim[edge] / fps).toFixed(3)} seconds`} min={0} max={job.totalFrames} value={trim[edge]} disabled={sending}
+                onChange={event => {
+                  if (playing) togglePlay();
+                  const value = event.target.valueAsNumber;
+                  const frame = edge === 'start' ? Math.min(value, trim.end - 1) : Math.max(value, trim.start + 1);
+                  setTrim({ ...trim, [edge]: frame });
+                  // Seek inside the retained frame, away from rounded container timestamps.
+                  seek((edge === 'start' ? frame + 0.5 : frame - 0.5) / fps);
+                }} />
+            ))}
+          </>}
+        </div>
       )}
+      {trim && <div className="trim-times small"><span>{start.toFixed(3)}s</span><strong>{Number((end - start).toFixed(3))}s selected</strong><span>{end.toFixed(3)}s</span></div>}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
         <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
@@ -497,7 +545,17 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
       <div className="actions end">
-        <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>
+        {trim ? <>
+          <button disabled={sending} onClick={() => { setTrim(undefined); setNote(undefined); }}>Cancel</button>
+          <button className="primary" disabled={sending || trim.end - trim.start === job.totalFrames} onClick={saveClip}>Save clip</button>
+        </> : <>
+          {hasTimeline && job.totalFrames > 1 && <button onClick={() => {
+            if (playing) togglePlay();
+            setNote(undefined);
+            setTrim({ start: 0, end: job.totalFrames });
+          }}><Icon icon={scissors} />Trim</button>}
+          {onEdit && <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>}
+        </>}
       </div>
     </main>
   );
@@ -748,8 +806,8 @@ function details(job: Job, args: RenderArgs): string[] {
   const size = `${args.width ?? preset?.width ?? 1280}×${args.height ?? preset?.height ?? 720}`;
   return [
     `Size: ${args.resolution ? `${args.resolution} (${size})` : size}`,
-    `Length: ${args.duration ?? 10}s at ${args.fps ?? 60} fps`,
-    `Capture workers: ${args.workers ?? 1}`,
+    `Length: ${Number((args.duration ?? 10).toFixed(3))}s at ${args.fps ?? 60} fps`,
+    ...(job.trim ? ['Trimmed clip'] : [`Capture workers: ${args.workers ?? 1}`]),
     `Format: ${job.output?.split('.').pop()?.toUpperCase()}`,
     ...(job.startedAt && job.finishedAt ? [`Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}`] : []),
     `Folder: ${job.output?.replace(/[/\\][^/\\]*$/, '')}`,

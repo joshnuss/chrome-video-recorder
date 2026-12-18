@@ -11,14 +11,33 @@ const codecArgs: Record<Format, string[]> = {
 export async function encode(
   directory: string, count: number, fps: number, output: string, format: Format, signal?: AbortSignal,
 ): Promise<void> {
+  // One input image per output frame. No fps filter or real-time resampling.
+  return runEncoder([
+    '-framerate', String(fps), '-start_number', '0',
+    '-i', join(directory, 'frame-%08d.png'), '-frames:v', String(count),
+  ], output, format, signal);
+}
+
+export function trimVideo(
+  input: string, start: number, count: number, fps: number, output: string, format: Format, signal: AbortSignal,
+): Promise<void> {
+  // Stream copying would start at a keyframe. Count decoded frames even for rounded WebM timestamps.
+  return runEncoder([
+    '-i', input, '-map', '0:v:0', '-map', '0:a:0?',
+    '-vf', `trim=start_frame=${start}:end_frame=${start + count},setpts=N/(${fps}*TB)`, '-r', String(fps),
+    '-af', `atrim=start=${start / fps}:end=${(start + count) / fps},asetpts=PTS-STARTPTS`,
+    '-abort_on', 'empty_output_stream',
+  ], output, format, signal);
+}
+
+async function runEncoder(
+  args: string[], output: string, format: Format, signal?: AbortSignal,
+): Promise<void> {
   signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    // One input image per output frame. No fps filter or real-time resampling.
     const child = spawn('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-n',
-      '-framerate', String(fps), '-start_number', '0',
-      '-i', join(directory, 'frame-%08d.png'), '-frames:v', String(count),
-      ...codecArgs[format], output,
+      ...args, ...codecArgs[format], output,
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
     let errors = '';
     let killTimer: NodeJS.Timeout | undefined;

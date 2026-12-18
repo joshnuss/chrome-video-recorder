@@ -218,7 +218,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const note = playerNote ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [copyState, setCopyState] = useState<'copying' | 'copied' | 'manual'>();
+  const [copyState, setCopyState] = useState<'copying' | 'copied' | 'path' | 'manual'>();
+  const copyLabel = copyState === 'copied' ? 'Video file copied' : 'Copy video file';
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
@@ -347,20 +348,20 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   }, [showInfo]);
 
   useEffect(() => {
-    if (copyState !== 'copied') return;
-    const timer = setTimeout(() => setCopyState(undefined), 2000);
+    if (copyState !== 'copied' && copyState !== 'path') return;
+    const timer = setTimeout(() => setCopyState(undefined), copyState === 'path' ? 5000 : 2000);
     return () => clearTimeout(timer);
   }, [copyState]);
 
-  const copyPath = async () => {
+  const copyFile = async () => {
     setCopyState('copying');
+    const result = await app.callServerTool({ name: 'copy_output', arguments: { jobId: job.id } }).catch(() => null);
+    if (result && !result.isError) return setCopyState('copied');
     try {
       await navigator.clipboard.writeText(job.output!);
-      setCopyState('copied');
+      setCopyState('path');
     } catch {
-      // Embedded hosts often block clipboard writes. The server runs on the desktop.
-      const result = await app.callServerTool({ name: 'copy_output_path', arguments: { jobId: job.id } }).catch(() => null);
-      setCopyState(result && !result.isError ? 'copied' : 'manual');
+      setCopyState('manual');
     }
   };
 
@@ -517,7 +518,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       )}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
-        <button className="icon" title="Copy video path" aria-label={copyState === 'copied' ? 'Video path copied' : 'Copy video path'} disabled={copyState === 'copying'} onClick={copyPath}>
+        <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={copyState === 'copying'} onClick={copyFile}>
           <Icon icon={copyState === 'copied' ? check : copy} />
         </button>
         <button className={`icon${showShare ? ' on' : ''}`} title="Share video" aria-label="Share video" aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
@@ -546,8 +547,9 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           )}
         </span>
       </div>
+      {!fullscreen && copyState === 'path' && <p role="status" className="muted small">Couldn’t copy the file. Copied its path instead.</p>}
       {!fullscreen && copyState === 'manual' && (
-        <label className="manual-copy small">Select and copy the video path:
+        <label className="manual-copy small">Couldn’t copy the file. Select and copy its path:
           <input readOnly value={job.output} onFocus={event => event.target.select()} />
         </label>
       )}

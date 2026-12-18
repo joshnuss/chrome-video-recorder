@@ -85,28 +85,36 @@ test('render_video opens the view, and the view-only tools stay hidden from the 
   assert.equal(uri, 'ui://chrome-video-recorder/v2/render.html');
   assert.deepEqual(byName.get_preview._meta.ui.visibility, ['app']);
   assert.deepEqual(byName.reveal_output._meta.ui.visibility, ['app']);
-  assert.deepEqual(byName.copy_output_path._meta.ui.visibility, ['app']);
+  assert.deepEqual(byName.copy_output._meta.ui.visibility, ['app']);
   const { contents } = await client.readResource({ uri });
   assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
   assert.match(contents[0].text, /<div id="root">/);
 });
 
-test('copy_output_path copies only the finished job path and reports clipboard failures', { skip: process.platform !== 'linux' }, async () => {
+test('copy_output offers the finished file as a URI list and reports clipboard failures', { skip: process.platform !== 'linux' }, async () => {
   const client = await connect();
   const dir = mkdtempSync(join(tmpdir(), 'cvr-copy-'));
   const file = join(dir, "Jo's $demo #1 🎥.mp4");
   const env = process.env;
-  const copy = jobId => client.callTool({ name: 'copy_output_path', arguments: { jobId } });
+  const copy = jobId => client.callTool({ name: 'copy_output', arguments: { jobId } });
   try {
+    writeFileSync(file, 'video');
     process.env = { ...env, TEST_VIDEO: file };
     const render = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com' } });
     process.env.PATH = dir;
     delete process.env.WAYLAND_DISPLAY;
-    writeFileSync(join(dir, 'xclip'), `#!/bin/sh\ntest "$*" = '-selection clipboard' && /bin/cat > "${dir}/clipboard"`, { mode: 0o755 });
+    writeFileSync(join(dir, 'xclip'), `#!/bin/sh\ntest "$*" = '-selection clipboard -t text/uri-list' && /bin/cat > "${dir}/clipboard"`, { mode: 0o755 });
     assert.equal((await copy('unknown')).isError, true);
     assert.ok(!(await copy(render.structuredContent.id)).isError);
-    assert.equal(readFileSync(join(dir, 'clipboard'), 'utf8'), file);
+    const uri = readFileSync(join(dir, 'clipboard'), 'utf8');
+    assert.match(uri, /^file:\/\/[^\r\n]+\r\n$/);
+    assert.equal(fileURLToPath(uri.trim()), file);
     process.env.WAYLAND_DISPLAY = 'wayland-0';
+    assert.equal((await copy(render.structuredContent.id)).isError, true);
+    writeFileSync(join(dir, 'wl-copy'), `#!/bin/sh\ntest "$*" = '--type text/uri-list' && /bin/cat > "${dir}/wayland"`, { mode: 0o755 });
+    assert.ok(!(await copy(render.structuredContent.id)).isError);
+    assert.equal(readFileSync(join(dir, 'wayland'), 'utf8'), uri);
+    rmSync(file);
     assert.equal((await copy(render.structuredContent.id)).isError, true);
   } finally {
     process.env = env;

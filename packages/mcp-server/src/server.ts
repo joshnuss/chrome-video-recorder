@@ -5,7 +5,7 @@ import { McpServer, type CallToolResult, type ServerContext } from '@modelcontex
 import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
 import { z } from 'zod';
 import { cancelJob, defaultOutputDir, getJob, getRequest, isFinished, newestJob, savedRender, startJob, waitForJob, type Job } from './jobs.js';
-import { copyPath, createPreview, previewFrames, revealFile, type Preview } from './preview.js';
+import { copyVideo, createPreview, previewFrames, revealFile, type Preview } from './preview.js';
 import type { startMediaServer } from './media.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -209,19 +209,19 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
     }
   });
 
-  registerAppTool(server, 'copy_output_path', {
-    title: 'Copy video path',
-    description: 'Copy the path of a finished render to the desktop clipboard.',
+  registerAppTool(server, 'copy_output', {
+    title: 'Copy video file',
+    description: 'Copy a finished video file to the desktop clipboard.',
     inputSchema: z.object({ jobId: z.string() }),
     _meta: viewOnly,
   }, async ({ jobId }) => {
     const output = finishedRender(jobId)?.job.output;
     if (!output) return notFound(jobId);
     try {
-      await copyPath(output);
-      return { content: [{ type: 'text', text: 'Video path copied.' }] };
+      await copyVideo(output);
+      return { content: [{ type: 'text', text: 'Video file copied.' }] };
     } catch {
-      return { content: [{ type: 'text', text: 'Desktop clipboard unavailable.' }], isError: true };
+      return { content: [{ type: 'text', text: 'Could not copy the video file.' }], isError: true };
     }
   });
 

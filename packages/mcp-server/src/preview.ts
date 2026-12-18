@@ -103,6 +103,22 @@ export async function createPreview(file: string, duration: number): Promise<Pre
 
 const run = promisify(execFile);
 
+/** Send paths as plain text on stdin, never as shell or PowerShell code. */
+export async function copyPath(file: string): Promise<void> {
+  const [command, args] = process.platform === 'darwin' ? ['pbcopy', []]
+    : process.platform === 'win32' ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      '[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd()) -ErrorAction Stop']]
+    : process.env.WAYLAND_DISPLAY ? ['wl-copy', []]
+    : ['xclip', ['-selection', 'clipboard']];
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000, windowsHide: true });
+    child.on('error', reject);
+    child.on('close', code => code === 0 ? resolve() : reject(new Error('Clipboard unavailable')));
+    child.stdin.on('error', reject);
+    child.stdin.end(file);
+  });
+}
+
 /** Ask the desktop to select the video, falling back to its folder on Linux. */
 export async function revealFile(file: string): Promise<void> {
   if (process.platform === 'linux') {

@@ -1,4 +1,7 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
+import check from '@iconify-icons/lucide/check';
+import copy from '@iconify-icons/lucide/copy';
+import externalLink from '@iconify-icons/lucide/external-link';
 import folderOpen from '@iconify-icons/lucide/folder-open';
 import info from '@iconify-icons/lucide/info';
 import maximize from '@iconify-icons/lucide/maximize';
@@ -6,6 +9,7 @@ import minimize from '@iconify-icons/lucide/minimize';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
+import share from '@iconify-icons/lucide/share';
 // Icon data is bundled, because views can't fetch icons from Iconify's API.
 import { Icon } from '@iconify/react';
 import { useApp, useHostStyles } from '@modelcontextprotocol/ext-apps/react';
@@ -61,6 +65,14 @@ interface ToolResult {
 }
 
 const SETUP_URL = 'https://github.com/joshnuss/chrome-video-recorder#setup';
+const destinations = {
+  X: 'https://x.com/compose/post',
+  Instagram: 'https://www.instagram.com/',
+  'Google Drive': 'https://drive.google.com/drive/my-drive',
+  TikTok: 'https://www.tiktok.com/upload',
+  YouTube: 'https://www.youtube.com/upload',
+  Dropbox: 'https://www.dropbox.com/home',
+};
 const finished = (job?: Job) => job !== undefined && ['completed', 'failed', 'cancelled'].includes(job.phase);
 const jobOf = (result: ToolResult) => (result.structuredContent?.id ? result.structuredContent as unknown as Job : undefined);
 const textOf = (result: ToolResult) => result.content?.find(block => block.type === 'text')?.text ?? 'Something went wrong.';
@@ -200,6 +212,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [playerNote, setNote] = useState<string>();
   const note = playerNote ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [copyState, setCopyState] = useState<'copying' | 'copied' | 'manual'>();
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
@@ -327,6 +341,24 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     return () => window.removeEventListener('resize', update);
   }, [showInfo]);
 
+  useEffect(() => {
+    if (copyState !== 'copied') return;
+    const timer = setTimeout(() => setCopyState(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+
+  const copyPath = async () => {
+    setCopyState('copying');
+    try {
+      await navigator.clipboard.writeText(job.output!);
+      setCopyState('copied');
+    } catch {
+      // Embedded hosts often block clipboard writes. The server runs on the desktop.
+      const result = await app.callServerTool({ name: 'copy_output_path', arguments: { jobId: job.id } }).catch(() => null);
+      setCopyState(result && !result.isError ? 'copied' : 'manual');
+    }
+  };
+
   const reveal = async () => {
     setNote(undefined);
     try {
@@ -335,6 +367,15 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     } catch {
       setNote(`Could not open the folder. Video saved at ${job.output}`);
     }
+  };
+  const openDestination = async (url: string) => {
+    const result = await app.openLink({ url }).catch(() => null);
+    if (!result || result.isError) {
+      setNote(`Open ${url} in your browser, then use Show in folder to find the video.`);
+      return;
+    }
+    setShowShare(false);
+    await reveal();
   };
   const name = job.output?.split(/[/\\]/).pop();
 
@@ -471,6 +512,12 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       )}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
+        <button className="icon" title="Copy video path" aria-label={copyState === 'copied' ? 'Video path copied' : 'Copy video path'} disabled={copyState === 'copying'} onClick={copyPath}>
+          <Icon icon={copyState === 'copied' ? check : copy} />
+        </button>
+        <button className={`icon${showShare ? ' on' : ''}`} title="Share video" aria-label="Share video" aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
+          <Icon icon={share} />
+        </button>
         <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
         <span className="info-anchor" ref={infoRef}>
           <button
@@ -494,6 +541,19 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           )}
         </span>
       </div>
+      {!fullscreen && copyState === 'manual' && (
+        <label className="manual-copy small">Select and copy the video path:
+          <input readOnly value={job.output} onFocus={event => event.target.select()} />
+        </label>
+      )}
+      {!fullscreen && showShare && (
+        <div className="share small" role="group" aria-label="Share video">
+          <p className="muted">Opens the site and your video folder. You choose what to upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
+          {Object.entries(destinations).map(([label, url]) => (
+            <button key={url} onClick={() => openDestination(url)}>{label}<Icon icon={externalLink} /></button>
+          ))}
+        </div>
+      )}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {note && <p className="muted small">{note}</p>}
       <div className="actions end">

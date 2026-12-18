@@ -547,7 +547,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       <div className="actions end">
         {trim ? <>
           <button disabled={sending} onClick={() => { setTrim(undefined); setNote(undefined); }}>Cancel</button>
-          <button className="primary" disabled={sending || trim.end - trim.start === job.totalFrames} onClick={saveClip}>Save clip</button>
+          <button className="primary" disabled={sending || trim.end - trim.start === job.totalFrames} onClick={saveClip}>Save</button>
         </> : <>
           {hasTimeline && job.totalFrames > 1 && <button onClick={() => {
             if (playing) togglePlay();

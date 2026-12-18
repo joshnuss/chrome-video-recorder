@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { encode } from '../dist/encode.js';
 import { parseOptions } from '../dist/options.js';
 import { render } from '../dist/render.js';
 
@@ -30,6 +32,30 @@ test('format conflicts and odd MP4 sizes fail before rendering', () => {
   assert.throws(() => plan('--format', 'mov'), /--format must be one of: webm, mp4/);
   assert.throws(() => plan('--format', 'mp4', '--width', '1081', '--height', '1920'), /even width and height; got 1081 × 1920/);
   assert.equal(plan('--width', '1081', '--height', '1921').format, 'webm');
+});
+
+test('--audio keeps every frame and fits the soundtrack to the rounded video length', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audio-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.throws(() => plan('--audio', root), /--audio must point to a local file/);
+  const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args]);
+  ffmpeg('-f', 'lavfi', '-i', 'color=size=32x32', '-frames:v', '5', '-start_number', '0', join(root, 'frame-%08d.png'));
+  for (const [format, codec, seconds] of [['webm', 'opus', 0.3], ['mp4', 'aac', 2]]) {
+    const audio = join(root, `tone ${seconds}.wav`);
+    ffmpeg('-f', 'lavfi', '-i', `sine=duration=${seconds}`, audio);
+    const output = join(root, `clip.${format}`);
+    const options = plan('-o', output, '--audio', audio, '--fps', '5', '-d', '0.94');
+    await encode(root, output, options);
+    const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', output]));
+    assert.equal(streams[0].nb_read_frames, '5');
+    assert.equal(streams[1].codec_name, codec);
+    const pcm = ffmpeg('-i', output, '-ar', '8000', '-f', 's16le', '-');
+    // One second of mono audio, allowing for codec padding.
+    assert.ok(Math.abs(pcm.length / 16000 - 1) < 0.04);
+    const audible = bytes => new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2).some(n => Math.abs(n) > 500);
+    assert.ok(audible(pcm.subarray(0, 3200)));
+    assert.equal(audible(pcm.subarray(12000)), seconds > 1);
+  }
 });
 
 // Runs render() with Chrome mocked and a fake ffmpeg that writes its last argument.

@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import type { Format } from './options.js';
+import type { Format, RenderOptions } from './options.js';
+
+export const audioEncoder = { webm: 'libopus', mp4: 'aac' };
 
 const codecArgs: Record<Format, string[]> = {
   webm: ['-c:v', 'libvpx-vp9', '-crf', '18', '-b:v', '0', '-pix_fmt', 'yuv444p', '-deadline', 'good', '-cpu-used', '4'],
@@ -9,12 +11,18 @@ const codecArgs: Record<Format, string[]> = {
 };
 
 export async function encode(
-  directory: string, count: number, fps: number, output: string, format: Format, signal?: AbortSignal,
+  directory: string, output: string, { frames, fps, format, audio }: Pick<RenderOptions, 'frames' | 'fps' | 'format' | 'audio'>,
+  signal?: AbortSignal,
 ): Promise<void> {
   // One input image per output frame. No fps filter or real-time resampling.
   return runEncoder([
     '-framerate', String(fps), '-start_number', '0',
-    '-i', join(directory, 'frame-%08d.png'), '-frames:v', String(count),
+    '-i', join(directory, 'frame-%08d.png'),
+    // A frame limit can stop FFmpeg before it finishes encoding the audio.
+    ...(audio ? [
+      '-protocol_whitelist', 'file', '-i', audio, '-map', '0:v:0', '-map', '1:a:0',
+      '-c:a', audioEncoder[format], '-af', 'apad', '-t', String(frames / fps),
+    ] : ['-frames:v', String(frames)]),
   ], output, format, signal);
 }
 
@@ -23,7 +31,7 @@ export function trimVideo(
 ): Promise<void> {
   // Stream copying would start at a keyframe. Count decoded frames even for rounded WebM timestamps.
   return runEncoder([
-    '-i', input, '-map', '0:v:0', '-map', '0:a:0?',
+    '-i', input, '-map', '0:v:0', '-map', '0:a:0?', '-c:a', audioEncoder[format],
     '-vf', `trim=start_frame=${start}:end_frame=${start + count},setpts=N/(${fps}*TB)`, '-r', String(fps),
     '-af', `atrim=start=${start / fps}:end=${(start + count) / fps},asetpts=PTS-STARTPTS`,
     '-abort_on', 'empty_output_stream',

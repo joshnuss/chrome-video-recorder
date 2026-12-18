@@ -28,6 +28,18 @@ test('render_video streams strictly increasing progress, counting encoding as on
   assert.deepEqual(updates, [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]);
 });
 
+test('render_video forwards a local soundtrack and reuses or replaces it on rerender', async () => {
+  const client = await connect();
+  const render = args => client.callTool({ name: 'render_video', arguments: args });
+  const source = 'http://audio.example';
+  assert.equal((await render({ source })).structuredContent.output, '/videos/silent.webm');
+  const first = await render({ source, audio: 'voice over.wav' });
+  assert.equal(first.structuredContent.output, '/videos/voice over.wav.webm');
+  const from = first.structuredContent.id;
+  assert.equal((await render({ from })).structuredContent.output, '/videos/voice over.wav.webm');
+  assert.equal((await render({ from, audio: 'music.mp3' })).structuredContent.output, '/videos/music.mp3.webm');
+});
+
 test('render_video validates, forwards, and inherits the worker count', async () => {
   const client = await connect();
   const source = 'http://workers.example';

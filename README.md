@@ -89,6 +89,7 @@ For clients that use `mcpServers`, add this entry to your MCP settings.
 - **Tools** — `render_video`, `trim_video`, `get_render`, `cancel_render`
 - **Trim** — Choose Trim on a finished card, drag the filmstrip handles or use the arrow keys, then choose Save. The chat calls `trim_video` with `jobId`, `start` and `end` in seconds (end exclusive). FFmpeg saves a new file beside the original without launching Chrome.
 - **Parallel capture** — Set `workers` on `render_video` (default `1`). Rerenders inherit this setting.
+- **Soundtrack**: Pass `audio: "/path/to/music.mp3"` to `render_video`. The file must be local to the MCP server. Rerenders with `from` reuse the track unless you pass another one. The preview starts muted. Open the saved video to hear the track.
 - **Prompt** — `create_video` helps write HTML/CSS animations.
 - **Output** — `~/Movies/Chrome Video Recorder` on macOS, `~/Videos/Chrome Video Recorder` elsewhere.
 - **Transport** — stdio by default. Use `--http` for Streamable HTTP on port 3001 or `$PORT`.
@@ -131,6 +132,7 @@ cp -R /tmp/chrome-video-recorder/plugin ~/.config/amp/plugins/chrome-video-recor
 | `--workers` | `1` | Maximum Chrome instances for parallel capture |
 | `-o, --output` | `./videos` | Output folder, or a `.webm`/`.mp4` file path. The extension picks the format; for folders, file names are generated |
 | `-f, --format` | `webm` | `webm` (VP9, 4:4:4) or `mp4` (H.264, 4:2:0, needs an even width and height) |
+| `--audio <file>` | none | Add a local audio track starting at zero. FFmpeg trims long tracks and pads short tracks with silence to match the rendered frames. WebM uses Opus (`libopus`), MP4 uses AAC (`aac`). |
 | `--overwrite` | Off | Replace an existing output file |
 | `--headed` | Off | Show Chrome |
 | `--keep-frames` | Off | Retain PNG frames |
@@ -173,7 +175,7 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 - PNG frames require temporary disk space and are removed unless `--keep-frames`
   is set. WebM uses VP9 with 4:4:4 color and MP4 uses H.264 with 4:2:0 color, both at CRF 18; output is not lossless.
 - Embedded video, animated images, Web Workers, iframes and scroll-driven animations are unsynchronized.
-- No audio is recorded.
+- The recorder doesn't capture page audio. Supply a separate track with `--audio`, for example `npx chrome-video-recorder scene.html --audio narration.wav -o intro.mp4`.
 
 ## Development Usage
 

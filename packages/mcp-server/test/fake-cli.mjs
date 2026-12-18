@@ -2,6 +2,11 @@
 const out = (e) => console.error(JSON.stringify(e));
 const delay = (ms) => new Promise(r => setTimeout(r, ms));
 const args = process.argv.slice(2);
+if (args[0] === 'http://audio.example') {
+  const track = args.includes('--audio') ? args[args.indexOf('--audio') + 1] : 'silent';
+  out({ type: 'completed', output: `/videos/${track}.webm` });
+  process.exit(0);
+}
 if (args[0] === 'http://workers.example') {
   out({ type: 'completed', output: '/videos/workers-' + args[args.indexOf('--workers') + 1] + '.webm' });
   process.exit(0);

@@ -620,7 +620,6 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       )}
       {!fullscreen && showShare && (
         <div className="share small" role="group" aria-label={shareLabel}>
-          <p className="muted">Opens the site in your browser and shows {trim ? 'the selected clip' : 'the file'} for upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
           {destinations.map(({ label, icon, url }) => (
             <button key={url} disabled={exportDisabled} onClick={() => exportVideo(target => openDestination(target, url))}><Icon icon={icon} />{label}</button>
           ))}
@@ -642,7 +641,10 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
             setShowShare(false);
             setCopyState(undefined);
             setNote(undefined);
-            setTrim({ start: 0, end: job.totalFrames });
+            const time = videoRef.current?.currentTime ?? currentTime;
+            const startFrame = Math.min(Math.round(time * fps), job.totalFrames - 1);
+            setTrim({ start: startFrame, end: job.totalFrames });
+            seek(startFrame / fps);
           }}><Icon icon={scissors} />Trim</button>}
           {onEdit && <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>}
         </>}

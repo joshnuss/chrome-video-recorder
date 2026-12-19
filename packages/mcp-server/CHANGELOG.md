@@ -1,5 +1,19 @@
 # @chrome-video-recorder/mcp
 
+## 0.4.0
+
+### Minor Changes
+
+- a891fe7: Add a local soundtrack to WebM and MP4 renders with `--audio` or the `audio` input on `render_video`. The recorder trims long tracks and pads short ones with silence to keep the video length unchanged.
+- 32f3190: Copy a finished video file to the desktop clipboard or open its folder alongside X, Instagram, Google Drive, TikTok, YouTube or Dropbox to upload it yourself.
+- e84ae95: Save, copy or share a filmstrip selection directly from the video card, or use `trim_video` in chat. FFmpeg creates a separate clip without rendering the page again.
+
+### Patch Changes
+
+- Updated dependencies [a891fe7]
+- Updated dependencies [e84ae95]
+  - chrome-video-recorder@0.6.0
+
 ## 0.3.0
 
 ### Minor Changes

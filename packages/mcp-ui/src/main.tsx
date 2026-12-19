@@ -218,8 +218,9 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [useFrames, setUseFrames] = useState(false);
   const [playerNote, setNote] = useState<string>();
   const note = playerNote ?? rerenderNote;
-  const [showInfo, setShowInfo] = useState(false);
-  const [showShare, setShowShare] = useState(false);
+  const [popup, setPopup] = useState<'info' | 'share'>();
+  const showInfo = popup === 'info';
+  const showShare = popup === 'share';
   const [copyState, setCopyState] = useState<'copied' | 'path' | 'manual'>();
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -236,7 +237,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const start = trim ? trim.start / fps : 0;
   const end = trim ? trim.end / fps : 0;
   const cardRef = useRef<HTMLElement>(null);
-  const infoRef = useRef<HTMLSpanElement>(null);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const shareRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wasPlayingRef = useRef(false);
@@ -313,33 +315,38 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     };
   }, [video, useFrames]);
 
-  // Dismiss the floating tooltip on outside click or Escape.
+  // Only one toolbar popup can be open at a time.
   useEffect(() => {
-    if (!showInfo) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!infoRef.current?.contains(event.target as Node)) setShowInfo(false);
+    if (!popup) return;
+    const dismissOutside = (event: Event) => {
+      if (!anchorRef.current?.contains(event.target as Node)) setPopup(undefined);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowInfo(false);
+      if (event.key !== 'Escape') return;
+      if (showShare) shareRef.current?.focus();
+      setPopup(undefined);
     };
-    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [showInfo]);
+  }, [popup]);
 
   // Keep the floating tooltip inside the card edges while the caret stays centered on the icon.
   useLayoutEffect(() => {
-    if (!showInfo || !cardRef.current || !infoRef.current || !tipRef.current) {
+    if (!popup || !cardRef.current || !anchorRef.current || !tipRef.current) {
       setTipShift(0);
       return;
     }
     const update = () => {
-      if (!cardRef.current || !infoRef.current || !tipRef.current) return;
+      if (!cardRef.current || !anchorRef.current || !tipRef.current) return;
       const card = cardRef.current.getBoundingClientRect();
-      const anchor = infoRef.current.getBoundingClientRect();
+      const anchor = anchorRef.current.getBoundingClientRect();
+      if (showShare) tipRef.current.style.setProperty('--room', `${anchor.top - card.top - 24}px`);
       const tip = tipRef.current.getBoundingClientRect();
       const pad = 12;
       const center = anchor.left + anchor.width / 2;
@@ -352,9 +359,10 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       setTipShift(Math.round(next));
     };
     update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [showInfo]);
+    const observer = new ResizeObserver(update);
+    observer.observe(cardRef.current);
+    return () => observer.disconnect();
+  }, [popup]);
 
   useEffect(() => {
     if (copyState !== 'copied' && copyState !== 'path') return;
@@ -388,7 +396,6 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       setNote(`Open ${url} in your browser and upload ${target.output}`);
       return;
     }
-    setShowShare(false);
     await reveal(target);
   };
   const name = job.output?.split(/[/\\]/).pop();
@@ -483,7 +490,6 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const closeTrim = () => {
     setTrim(undefined);
     setCopyState(undefined);
-    setShowShare(false);
     setNote(undefined);
   };
   const scrubEnd = () => {
@@ -491,6 +497,24 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       wasPlayingRef.current = false;
       togglePlay();
     }
+  };
+  const navigateShare = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = event.currentTarget.querySelectorAll('button');
+    const index = Array.from(items).indexOf(event.target as HTMLButtonElement);
+    let next;
+    switch (event.key) {
+      case 'ArrowDown': next = (index + 1) % items.length; break;
+      case 'ArrowUp': next = (index + items.length - 1) % items.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = items.length - 1; break;
+      case 'Tab':
+        shareRef.current?.focus();
+        setPopup(undefined);
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    items[next].focus();
   };
   const playable = Boolean((!useFrames && video) || frames);
   const images = frames ?? (scrubbed ? preview?.thumbnails : undefined);
@@ -589,17 +613,41 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={exportDisabled} onClick={() => exportVideo(copyFile)}>
           <Icon icon={copyState === 'copied' ? check : copy} />
         </button>
-        <button className={`icon${showShare ? ' on' : ''}`} title={shareLabel} aria-label={shareLabel} disabled={exportDisabled} aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
-          <Icon icon={share} />
-        </button>
+        <span className="popup-anchor" ref={showShare ? anchorRef : null}>
+          <button ref={shareRef} className={`icon${showShare ? ' on' : ''}`} title={showShare ? undefined : shareLabel}
+            aria-label={shareLabel} disabled={exportDisabled} aria-haspopup="menu" aria-expanded={showShare}
+            onClick={() => setPopup(showShare ? undefined : 'share')}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowDown') return;
+              event.preventDefault();
+              setPopup('share');
+            }}>
+            <Icon icon={share} />
+          </button>
+          {showShare && (
+            <div ref={tipRef} className="tooltip share" style={{ '--shift': `${tipShift}px` } as CSSProperties}>
+              <div role="menu" aria-label={shareLabel} onKeyDown={navigateShare}>
+                {destinations.map(({ label, icon, url }, index) => (
+                  <button key={url} role="menuitem" tabIndex={-1} autoFocus={index === 0} onClick={() => {
+                    setPopup(undefined);
+                    exportVideo(target => openDestination(target, url));
+                  }}>
+                    <Icon icon={icon} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </span>
         <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal(job)}><Icon icon={folderOpen} /></button>
-        <span className="info-anchor" ref={infoRef}>
+        <span className="popup-anchor" ref={showInfo ? anchorRef : null}>
           <button
             className={`icon${showInfo ? ' on' : ''}`}
             title={showInfo ? undefined : 'Video details'}
             aria-label="Video details"
             aria-expanded={showInfo}
-            onClick={() => setShowInfo(open => !open)}
+            onClick={() => setPopup(showInfo ? undefined : 'info')}
           >
             <Icon icon={info} />
           </button>
@@ -621,13 +669,6 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           <input readOnly value={(trim?.clip ?? job).output} onFocus={event => event.target.select()} />
         </label>
       )}
-      {!fullscreen && showShare && (
-        <div className="share small" role="group" aria-label={shareLabel}>
-          {destinations.map(({ label, icon, url }) => (
-            <button key={url} disabled={exportDisabled} onClick={() => exportVideo(target => openDestination(target, url))}><Icon icon={icon} />{label}</button>
-          ))}
-        </div>
-      )}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
       {exporting && trim && !trim.clip ? <p role="status" className="muted small">Preparing clip…</p>
         : note && <p role="status" className="muted small export-note">{note}</p>}
@@ -641,7 +682,6 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         </> : <>
           {hasTimeline && job.totalFrames > 1 && <button disabled={exporting} onClick={() => {
             if (playing) togglePlay();
-            setShowShare(false);
             setCopyState(undefined);
             setNote(undefined);
             const time = videoRef.current?.currentTime ?? currentTime;

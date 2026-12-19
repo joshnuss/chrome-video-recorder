@@ -104,7 +104,26 @@ test('render_video opens the view, and the view-only tools stay hidden from the 
   assert.match(contents[0].text, /<div id="root">/);
 });
 
-test('copy_output offers the finished file as a URI list and reports clipboard failures', { skip: process.platform !== 'linux' }, async () => {
+test('GTK serves both Nemo and URI targets after Copy returns', { skip: process.platform !== 'linux' }, t => {
+  try {
+    execFileSync('sh', ['-ec', `for tool in xvfb-run Xvfb xauth xclip; do command -v "$tool"; done
+      python3 -I -c 'import gi; gi.require_version("Gtk", "3.0")'`], { stdio: 'ignore' });
+  } catch {
+    return t.skip('requires Xvfb, xauth, xclip and Python GTK 3');
+  }
+  // Never replace the developer's desktop clipboard.
+  const result = execFileSync('xvfb-run', ['-a', 'sh', '-ec', `
+    unset WAYLAND_DISPLAY
+    node --input-type=module -e 'import { copyVideo } from "./dist/preview.js"; await copyVideo("dist/render.html")'
+    xclip -selection clipboard -o -t x-special/gnome-copied-files
+    echo
+    xclip -selection clipboard -o -t text/uri-list
+  `], { cwd: new URL('../', import.meta.url), encoding: 'utf8', timeout: 10000 });
+  const uri = new URL('../dist/render.html', import.meta.url).href;
+  assert.equal(result, `copy\n${uri}\n${uri}\r\n`);
+});
+
+test('copy_output supports URI lists, Cinnamon file copies and clipboard failures', { skip: process.platform !== 'linux' }, async () => {
   const client = await connect();
   const dir = mkdtempSync(join(tmpdir(), 'cvr-copy-'));
   const file = join(dir, "Jo's $demo #1 🎥.mp4");
@@ -115,7 +134,10 @@ test('copy_output offers the finished file as a URI list and reports clipboard f
     process.env = { ...env, TEST_VIDEO: file };
     const render = await client.callTool({ name: 'render_video', arguments: { source: 'http://example.com' } });
     process.env.PATH = dir;
+    process.env.DISPLAY = ':0';
+    delete process.env.XDG_CURRENT_DESKTOP;
     delete process.env.WAYLAND_DISPLAY;
+    assert.equal((await copy(render.structuredContent.id)).isError, true);
     writeFileSync(join(dir, 'xclip'), `#!/bin/sh\ntest "$*" = '-selection clipboard -t text/uri-list' && /bin/cat > "${dir}/clipboard"`, { mode: 0o755 });
     assert.equal((await copy('unknown')).isError, true);
     assert.ok(!(await copy(render.structuredContent.id)).isError);
@@ -123,7 +145,16 @@ test('copy_output offers the finished file as a URI list and reports clipboard f
     assert.match(uri, /^file:\/\/[^\r\n]+\r\n$/);
     assert.equal(fileURLToPath(uri.trim()), file);
     process.env.WAYLAND_DISPLAY = 'wayland-0';
+    process.env.XDG_CURRENT_DESKTOP = 'X-Cinnamon';
+    writeFileSync(join(dir, 'xclip'), `#!/bin/sh\ntest "$*" = '-selection clipboard -t x-special/gnome-copied-files' && /bin/cat > "${dir}/clipboard"`, { mode: 0o755 });
+    assert.ok(!(await copy(render.structuredContent.id)).isError);
+    assert.equal(readFileSync(join(dir, 'clipboard'), 'utf8'), `copy\n${uri.trim()}`);
+    delete process.env.DISPLAY;
     assert.equal((await copy(render.structuredContent.id)).isError, true);
+    writeFileSync(join(dir, 'wl-copy'), `#!/bin/sh\ntest "$*" = '--type x-special/gnome-copied-files' && /bin/cat > "${dir}/wayland"`, { mode: 0o755 });
+    assert.ok(!(await copy(render.structuredContent.id)).isError);
+    assert.equal(readFileSync(join(dir, 'wayland'), 'utf8'), `copy\n${uri.trim()}`);
+    delete process.env.XDG_CURRENT_DESKTOP;
     writeFileSync(join(dir, 'wl-copy'), `#!/bin/sh\ntest "$*" = '--type text/uri-list' && /bin/cat > "${dir}/wayland"`, { mode: 0o755 });
     assert.ok(!(await copy(render.structuredContent.id)).isError);
     assert.equal(readFileSync(join(dir, 'wayland'), 'utf8'), uri);

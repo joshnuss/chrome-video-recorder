@@ -103,6 +103,47 @@ export async function createPreview(file: string, duration: number): Promise<Pre
 
 const run = promisify(execFile);
 
+// X11 asks the clipboard owner for data at paste time. Serve both Nemo's
+// copy operation and the standard URI list until another owner takes over.
+function copyWithGtk(uri: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('python3', ['-I', '-c', String.raw`
+import sys, gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, Gdk
+
+uri = sys.argv[1].encode()
+formats = {'x-special/gnome-copied-files': b'copy\n' + uri, 'text/uri-list': uri + b'\r\n'}
+def send(widget, data, info, time):
+    target = data.get_target()
+    data.set(target, 8, formats[target.name()])
+
+owner = Gtk.Invisible()
+owner.connect('selection-get', send)
+owner.connect('selection-clear-event', lambda *_: Gtk.main_quit())
+for name in formats:
+    Gtk.selection_add_target(owner, Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(name, False), 0)
+if not Gtk.selection_owner_set(owner, Gdk.SELECTION_CLIPBOARD, Gdk.CURRENT_TIME):
+    sys.exit(1)
+Gdk.flush()
+print('ready', flush=True)
+Gtk.main()
+`, uri], { env: { ...process.env, GDK_BACKEND: 'x11' }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.once('error', reject);
+    child.once('close', () => {
+      clearTimeout(timer);
+      reject(new Error('GTK clipboard unavailable'));
+    });
+    child.stdout.once('data', () => {
+      clearTimeout(timer);
+      child.stdout.destroy();
+      child.unref();
+      resolve();
+    });
+  });
+}
+
 /** Use the desktop's file-copy format so the original video stays on disk until paste. */
 export async function copyVideo(file: string): Promise<void> {
   if (!(await stat(file)).isFile()) throw new Error('Video unavailable');
@@ -127,14 +168,32 @@ export async function copyVideo(file: string): Promise<void> {
     { env: { ...process.env, CVR_VIDEO: file }, windowsHide: true, timeout: 5000 });
     return;
   }
-  const [command, args] = process.env.WAYLAND_DISPLAY ? ['wl-copy', ['--type', 'text/uri-list']]
-    : ['xclip', ['-selection', 'clipboard', '-t', 'text/uri-list']];
+  const uri = pathToFileURL(file).href;
+  // The CLI helpers can advertise only one format at a time.
+  const cinnamon = /cinnamon/i.test(process.env.XDG_CURRENT_DESKTOP ?? '');
+  const type = cinnamon ? 'x-special/gnome-copied-files' : 'text/uri-list';
+  const data = cinnamon ? `copy\n${uri}` : `${uri}\r\n`;
+  if (process.env.WAYLAND_DISPLAY) {
+    try {
+      return await writeClipboard('wl-copy', ['--type', type], data);
+    } catch (error) {
+      if (!process.env.DISPLAY) throw error;
+    }
+  }
+  try {
+    await copyWithGtk(uri);
+  } catch {
+    await writeClipboard('xclip', ['-selection', 'clipboard', '-t', type], data);
+  }
+}
+
+function writeClipboard(command: string, args: string[], data: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000, windowsHide: true });
     child.on('error', reject);
     child.on('close', code => code === 0 ? resolve() : reject(new Error('Clipboard unavailable')));
     child.stdin.on('error', reject);
-    child.stdin.end(`${pathToFileURL(file).href}\r\n`);
+    child.stdin.end(data);
   });
 }
 

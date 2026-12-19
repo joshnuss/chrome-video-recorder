@@ -1,14 +1,14 @@
 # Chrome Video Recorder
 
-Render web pages and CSS/JS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
+Render web pages and CSS/JS animations to video using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
 
-## Features
+## Benefits
 
-- 4K support.
-- 120+ fps framerate.
-- Avoids FOCs. Waits for CSS, fonts and images to load.
+- Full control of quality and frame rate. From 240p to 8K.
+- No FOUCs. Waits for CSS, fonts and images to load.
 - Avoids lags. Prevents CPU slowdowns from causing laggy videos.
-- Runs headless.
+- Faster render times. Splits render across multiple workers.
+- Supports CSS animations & transitions, JS-based animationsm and 3D animations.
 
 ## Playwright Comparison
 
@@ -163,7 +163,8 @@ Pass any preset name (case-insensitive) to `-r` or `--resolution`:
 
 ## How it works
 
-- Animations are paused and sampled at exact timestamps. Ten seconds at 120 FPS
+- The CLI opens the HTML in a headless Chrome.
+- All animations are paused and sampled at exact timestamps. For example, 10 seconds at 120 FPS
   produces 1,200 frames, even when rendering takes longer than ten seconds.
 - Each worker runs the full scene independently. Use one worker for live data, unseeded randomness, or side effects.
 - Drive canvas and WebGL motion with elapsed time. Frame `n` starts at `n * 1000 / fps` ms.

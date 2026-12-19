@@ -1,5 +1,15 @@
 # chrome-video-recorder
 
+## 0.6.0
+
+### Minor Changes
+
+- a891fe7: Add a local soundtrack to WebM and MP4 renders with `--audio` or the `audio` input on `render_video`. The recorder trims long tracks and pads short ones with silence to keep the video length unchanged.
+
+### Patch Changes
+
+- e84ae95: Save, copy or share a filmstrip selection directly from the video card, or use `trim_video` in chat. FFmpeg creates a separate clip without rendering the page again.
+
 ## 0.5.0
 
 ### Minor Changes

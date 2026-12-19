@@ -2,10 +2,6 @@
 
 Render web pages and CSS/JS animations to MP4 or WebM using the [CLI](#cli), [MCP server](#mcp-server), or [agent plugin](#agent-plugin).
 
-## Sponsors
-
-This project is sponsored by [Craft Roulette](http://craftroulette.live)
-
 ## Features
 
 - 4K support.
@@ -199,3 +195,7 @@ Releases use [Changesets](https://changesets.dev). In a pull request that change
 ## License
 
 MIT
+
+## Sponsors
+
+This project is sponsored by [Craft Roulette](http://craftroulette.live)

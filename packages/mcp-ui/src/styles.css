@@ -133,15 +133,27 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   white-space: nowrap;
 }
 
-.trim-track { position: relative; margin: 0 20px; }
+.trim-track { position: relative; margin: 0 20px; --trim-color: #ffce47; }
+.fullscreen .trim-track { margin: 0 32px; }
 .fullscreen .trim-track .timeline { margin: 0; }
 .trim-track .timeline-unplayed { display: none; }
 .trim-mask { position: absolute; inset: 0; overflow: hidden; border-radius: var(--radius); pointer-events: none; }
 .trim-window {
   position: absolute;
   inset-block: 0;
-  border-block: 3px solid #ffce47;
+  border-block: 3px solid var(--trim-color);
   box-shadow: 0 0 0 100vw rgb(0 0 0 / 62%);
+}
+.trim-duration {
+  position: absolute;
+  top: calc(100% - 1px);
+  transform: translateX(-50%);
+  padding: 1px 8px 3px;
+  border-radius: 0 0 6px 6px;
+  background: var(--trim-color);
+  color: #493400;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 .trim-handle {
   appearance: none;
@@ -154,7 +166,7 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   background: transparent;
   pointer-events: none;
   touch-action: none;
-  --grip: linear-gradient(#493400, #493400) center / 3px 18px no-repeat #ffce47;
+  --grip: linear-gradient(#493400, #493400) center / 3px 18px no-repeat var(--trim-color);
 }
 .trim-handle.start { right: 0; --corners: 6px 0 0 6px; }
 .trim-handle.end { left: 0; --corners: 0 6px 6px 0; }
@@ -166,7 +178,7 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   width: 20px; height: 44px; pointer-events: auto; cursor: ew-resize;
   background: var(--grip); border-radius: var(--corners); border: none;
 }
-.trim-times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.trim-times { display: flex; justify-content: space-between; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .fullscreen .trim-times { color: white; padding: 0 12px; }
 
 .timeline {

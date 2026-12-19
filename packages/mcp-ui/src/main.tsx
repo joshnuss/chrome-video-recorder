@@ -563,6 +563,9 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
             <div className="trim-mask">
               <div className="trim-window" style={{ left: `${100 * trim.start / job.totalFrames}%`, right: `${100 * (1 - trim.end / job.totalFrames)}%` }} />
             </div>
+            <strong className="trim-duration small" style={{ left: `${50 * (trim.start + trim.end) / job.totalFrames}%` }}>
+              {Number((end - start).toFixed(3))}s
+            </strong>
             {(['start', 'end'] as const).map(edge => (
               <input key={edge} className={`trim-handle ${edge}`} type="range" aria-label={`Trim ${edge}`}
                 aria-valuetext={`${(trim[edge] / fps).toFixed(3)} seconds`} min={0} max={job.totalFrames} value={trim[edge]} disabled={exporting}
@@ -580,7 +583,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
           </>}
         </div>
       )}
-      {trim && <div className="trim-times small"><span>{start.toFixed(3)}s</span><strong>{Number((end - start).toFixed(3))}s selected</strong><span>{end.toFixed(3)}s</span></div>}
+      {trim && <div className="trim-times small"><span>{start.toFixed(3)}s</span><span>{end.toFixed(3)}s</span></div>}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
         <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={exportDisabled} onClick={() => exportVideo(copyFile)}>

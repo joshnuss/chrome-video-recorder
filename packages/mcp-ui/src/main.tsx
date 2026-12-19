@@ -563,7 +563,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
             <div className="trim-mask">
               <div className="trim-window" style={{ left: `${100 * trim.start / job.totalFrames}%`, right: `${100 * (1 - trim.end / job.totalFrames)}%` }} />
             </div>
-            <strong className="trim-duration small" style={{ left: `${50 * (trim.start + trim.end) / job.totalFrames}%` }}>
+            <strong className="trim-duration small" style={{ left: `clamp(20px, ${50 * (trim.start + trim.end) / job.totalFrames}%, calc(100% - 20px))` }}>
               {Number((end - start).toFixed(3))}s
             </strong>
             {(['start', 'end'] as const).map(edge => (

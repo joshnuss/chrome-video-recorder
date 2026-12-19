@@ -8,6 +8,7 @@ import minimize from '@iconify-icons/lucide/minimize';
 import pauseIcon from '@iconify-icons/lucide/pause';
 import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
+import scissors from '@iconify-icons/lucide/scissors';
 import share from '@iconify-icons/lucide/share-2';
 import dropbox from '@iconify-icons/simple-icons/dropbox';
 import googleDrive from '@iconify-icons/simple-icons/googledrive';
@@ -51,6 +52,7 @@ interface RenderArgs {
 
 interface Job {
   id: string;
+  trim?: { jobId: string; startFrame: number };
   phase: 'queued' | 'launching' | 'starting' | 'rendering' | 'encoding' | 'completed' | 'failed' | 'cancelled';
   framesRendered: number;
   totalFrames: number;
@@ -157,7 +159,7 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
       setNote('This app could not start a new render. Ask for one in the chat.');
     }
   };
-  const edit = jobId ? () => { setNote(undefined); setEditing(true); } : undefined;
+  const edit = jobId && !job?.trim ? () => { setNote(undefined); setEditing(true); } : undefined;
 
   if (editing) return <RenderForm initial={args} onSubmit={rerender} onCancel={() => setEditing(false)} />;
   if (failure || job?.phase === 'failed') return <Failed app={app} message={failure ?? job?.error ?? 'The render failed.'} note={note} onEdit={edit} />;
@@ -166,11 +168,11 @@ function Render({ app, initialArgs, initialResult }: { app: App; initialArgs: Re
       <main className="card">
         <h2>Render cancelled</h2>
         {note && <p className="muted small">{note}</p>}
-        <div className="actions end"><button onClick={edit}><Icon icon={rotateCcw} />Re-render</button></div>
+        {edit && <div className="actions end"><button onClick={edit}><Icon icon={rotateCcw} />Re-render</button></div>}
       </main>
     );
   }
-  if (job?.phase === 'completed') return <Completed app={app} job={job} args={args} note={note} onEdit={edit!} />;
+  if (job?.phase === 'completed') return <Completed key={job.id} app={app} job={job} args={args} note={note} onEdit={edit} />;
   return <Progress app={app} args={args} job={job} />;
 }
 
@@ -210,7 +212,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
   );
 }
 
-function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit: () => void }) {
+function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit?: () => void }) {
   const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; thumbnails?: string[]; frames?: string[] }>();
   const video = preview?.localVideo ?? preview?.video;
   const [useFrames, setUseFrames] = useState(false);
@@ -218,14 +220,21 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const note = playerNote ?? rerenderNote;
   const [showInfo, setShowInfo] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [copyState, setCopyState] = useState<'copying' | 'copied' | 'path' | 'manual'>();
-  const copyLabel = copyState === 'copied' ? 'Video file copied' : 'Copy video file';
+  const [copyState, setCopyState] = useState<'copied' | 'path' | 'manual'>();
   const [tipShift, setTipShift] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
+  const [trim, setTrim] = useState<{ start: number; end: number; clip?: Job }>();
+  const [exporting, setExporting] = useState(false);
+  const exportDisabled = exporting || (trim && trim.end - trim.start === job.totalFrames);
+  const copyLabel = copyState === 'copied' ? 'Video file copied' : trim ? 'Copy selection' : 'Copy video file';
+  const shareLabel = trim ? 'Share selection' : 'Share video';
+  const fps = args.fps ?? 60;
+  const start = trim ? trim.start / fps : 0;
+  const end = trim ? trim.end / fps : 0;
   const cardRef = useRef<HTMLElement>(null);
   const infoRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -353,39 +362,38 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     return () => clearTimeout(timer);
   }, [copyState]);
 
-  const copyFile = async () => {
-    setCopyState('copying');
-    const result = await app.callServerTool({ name: 'copy_output', arguments: { jobId: job.id } }).catch(() => null);
+  const copyFile = async (target: Job) => {
+    const result = await app.callServerTool({ name: 'copy_output', arguments: { jobId: target.id } }).catch(() => null);
     if (result && !result.isError) return setCopyState('copied');
     try {
-      await navigator.clipboard.writeText(job.output!);
+      await navigator.clipboard.writeText(target.output!);
       setCopyState('path');
     } catch {
       setCopyState('manual');
     }
   };
 
-  const reveal = async () => {
+  const reveal = async (target: Job) => {
     setNote(undefined);
     try {
-      const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: job.id } }) as ToolResult;
+      const result = await app.callServerTool({ name: 'reveal_output', arguments: { jobId: target.id } }) as ToolResult;
       if (result.isError) setNote(textOf(result));
     } catch {
-      setNote(`Could not open the folder. Video saved at ${job.output}`);
+      setNote(`Could not open the folder. Video saved at ${target.output}`);
     }
   };
-  const openDestination = async (url: string) => {
+  const openDestination = async (target: Job, url: string) => {
     const result = await app.openLink({ url }).catch(() => null);
     if (!result || result.isError) {
-      setNote(`Open ${url} in your browser, then use Show in folder to find the video.`);
+      setNote(`Open ${url} in your browser and upload ${target.output}`);
       return;
     }
     setShowShare(false);
-    await reveal();
+    await reveal(target);
   };
   const name = job.output?.split(/[/\\]/).pop();
 
-  const duration = videoDuration ?? args.duration ?? 10;
+  const duration = trim ? job.totalFrames / fps : videoDuration ?? args.duration ?? 10;
   const preset = args.resolution ? RESOLUTIONS[args.resolution] : undefined;
   const aspect = (args.width ?? preset?.width ?? 1280) / (args.height ?? preset?.height ?? 720);
   const frames = preview?.frames;
@@ -429,6 +437,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   };
   const togglePlay = () => {
     const video = videoRef.current;
+    if (trim && !playing && (currentTime < start || currentTime >= end)) seek(start);
     if (!video) return setPlaying(active => !active);
     if (video.paused || video.ended) play(video);
     else video.pause();
@@ -438,10 +447,44 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     if (playing) togglePlay();
   };
   const seek = (time: number) => {
-    const clamped = Math.max(0, Math.min(duration, time));
-    setCurrentTime(clamped);
+    setCurrentTime(time);
     setScrubbed(true);
-    if (videoRef.current) videoRef.current.currentTime = clamped;
+    if (videoRef.current) videoRef.current.currentTime = time;
+  };
+  useEffect(() => {
+    if (trim && playing && (currentTime >= end || currentTime < start)) seek(start);
+  }, [trim, playing, currentTime, start, end]);
+
+  const exportVideo = async (action: (target: Job) => void | Promise<void>) => {
+    setExporting(true);
+    setCopyState(undefined);
+    setNote(undefined);
+    try {
+      if (!trim) return await action(job);
+      if (playing) togglePlay();
+      if (trim.clip) return await action(trim.clip);
+
+      let result = await app.callServerTool({ name: 'trim_video', arguments: { jobId: job.id, start, end } }) as ToolResult;
+      let clip = jobOf(result);
+      while (clip && !finished(clip) && !result.isError) {
+        result = await app.callServerTool({ name: 'get_render', arguments: { jobId: clip.id, waitSeconds: 5 } }) as ToolResult;
+        clip = jobOf(result);
+      }
+      if (result.isError || clip?.phase !== 'completed' || !clip.output) return setNote(textOf(result));
+      // Copy, Share and Save reuse the same file until either handle moves.
+      setTrim({ ...trim, clip });
+      await action(clip);
+    } catch {
+      setNote('Could not export the selection. Check the video folder and try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const closeTrim = () => {
+    setTrim(undefined);
+    setCopyState(undefined);
+    setShowShare(false);
+    setNote(undefined);
   };
   const scrubEnd = () => {
     if (wasPlayingRef.current) {
@@ -504,27 +547,52 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         )}
       </div>
       {hasTimeline && preview?.thumbnails && (
-        <Timeline
-          thumbnails={preview.thumbnails}
-          aspect={aspect}
-          duration={duration}
-          currentTime={currentTime}
-          playing={playing}
-          onSeek={seek}
-          onScrubStart={scrubStart}
-          onScrubEnd={scrubEnd}
-          onTogglePlay={playable ? togglePlay : undefined}
-        />
+        <div className={trim ? 'trim-track' : undefined}>
+          <Timeline
+            thumbnails={preview.thumbnails}
+            aspect={aspect}
+            duration={duration}
+            currentTime={currentTime}
+            playing={playing}
+            onSeek={time => seek(Math.max(start, Math.min(trim ? (trim.end - 1) / fps : duration, time)))}
+            onScrubStart={scrubStart}
+            onScrubEnd={scrubEnd}
+            onTogglePlay={playable ? togglePlay : undefined}
+          />
+          {trim && <>
+            <div className="trim-mask">
+              <div className="trim-window" style={{ left: `${100 * trim.start / job.totalFrames}%`, right: `${100 * (1 - trim.end / job.totalFrames)}%` }} />
+            </div>
+            <strong className="trim-duration small" style={{ left: `clamp(20px, ${50 * (trim.start + trim.end) / job.totalFrames}%, calc(100% - 20px))` }}>
+              {Number((end - start).toFixed(3))}s
+            </strong>
+            {(['start', 'end'] as const).map(edge => (
+              <input key={edge} className={`trim-handle ${edge}`} type="range" aria-label={`Trim ${edge}`}
+                aria-valuetext={`${(trim[edge] / fps).toFixed(3)} seconds`} min={0} max={job.totalFrames} value={trim[edge]} disabled={exporting}
+                onChange={event => {
+                  if (playing) togglePlay();
+                  const value = event.target.valueAsNumber;
+                  const frame = edge === 'start' ? Math.min(value, trim.end - 1) : Math.max(value, trim.start + 1);
+                  setCopyState(undefined);
+                  setNote(undefined);
+                  setTrim({ start: trim.start, end: trim.end, [edge]: frame });
+                  // Seek inside the retained frame, away from rounded container timestamps.
+                  seek((edge === 'start' ? frame + 0.5 : frame - 0.5) / fps);
+                }} />
+            ))}
+          </>}
+        </div>
       )}
+      {trim && <div className="trim-times small"><span>{start.toFixed(3)}s</span><span>{end.toFixed(3)}s</span></div>}
       <div className="title">
         <h2 title={job.output}>{name}</h2>
-        <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={copyState === 'copying'} onClick={copyFile}>
+        <button className="icon" title={copyLabel} aria-label={copyLabel} disabled={exportDisabled} onClick={() => exportVideo(copyFile)}>
           <Icon icon={copyState === 'copied' ? check : copy} />
         </button>
-        <button className={`icon${showShare ? ' on' : ''}`} title="Share video" aria-label="Share video" aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
+        <button className={`icon${showShare ? ' on' : ''}`} title={shareLabel} aria-label={shareLabel} disabled={exportDisabled} aria-expanded={showShare} onClick={() => setShowShare(open => !open)}>
           <Icon icon={share} />
         </button>
-        <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal()}><Icon icon={folderOpen} /></button>
+        <button className="icon" title="Show in folder" aria-label="Show in folder" onClick={() => void reveal(job)}><Icon icon={folderOpen} /></button>
         <span className="info-anchor" ref={infoRef}>
           <button
             className={`icon${showInfo ? ' on' : ''}`}
@@ -550,21 +618,39 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
       {!fullscreen && copyState === 'path' && <p role="status" className="muted small">Couldn’t copy the file. Copied its path instead.</p>}
       {!fullscreen && copyState === 'manual' && (
         <label className="manual-copy small">Couldn’t copy the file. Select and copy its path:
-          <input readOnly value={job.output} onFocus={event => event.target.select()} />
+          <input readOnly value={(trim?.clip ?? job).output} onFocus={event => event.target.select()} />
         </label>
       )}
       {!fullscreen && showShare && (
-        <div className="share small" role="group" aria-label="Share video">
-          <p className="muted">Opens the site in your browser and shows the file for upload.{name?.toLowerCase().endsWith('.webm') && ' Some sites require MP4.'}</p>
+        <div className="share small" role="group" aria-label={shareLabel}>
           {destinations.map(({ label, icon, url }) => (
-            <button key={url} onClick={() => openDestination(url)}><Icon icon={icon} />{label}</button>
+            <button key={url} disabled={exportDisabled} onClick={() => exportVideo(target => openDestination(target, url))}><Icon icon={icon} />{label}</button>
           ))}
         </div>
       )}
       {job.warnings.map(warning => <p key={warning} className="warning small">{warning}</p>)}
-      {note && <p className="muted small">{note}</p>}
+      {exporting && trim && !trim.clip ? <p role="status" className="muted small">Preparing clip…</p>
+        : note && <p role="status" className="muted small export-note">{note}</p>}
       <div className="actions end">
-        <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>
+        {trim ? <>
+          <button disabled={exporting} onClick={closeTrim}>Cancel</button>
+          <button className="primary" disabled={exportDisabled} onClick={() => exportVideo(clip => {
+            closeTrim();
+            setNote(`Clip saved to ${clip.output}`);
+          })}>Save</button>
+        </> : <>
+          {hasTimeline && job.totalFrames > 1 && <button disabled={exporting} onClick={() => {
+            if (playing) togglePlay();
+            setShowShare(false);
+            setCopyState(undefined);
+            setNote(undefined);
+            const time = videoRef.current?.currentTime ?? currentTime;
+            const startFrame = Math.min(Math.round(time * fps), job.totalFrames - 1);
+            setTrim({ start: startFrame, end: job.totalFrames });
+            seek(startFrame / fps);
+          }}><Icon icon={scissors} />Trim</button>}
+          {onEdit && <button onClick={onEdit}><Icon icon={rotateCcw} />Re-render</button>}
+        </>}
       </div>
     </main>
   );
@@ -815,8 +901,8 @@ function details(job: Job, args: RenderArgs): string[] {
   const size = `${args.width ?? preset?.width ?? 1280}×${args.height ?? preset?.height ?? 720}`;
   return [
     `Size: ${args.resolution ? `${args.resolution} (${size})` : size}`,
-    `Length: ${args.duration ?? 10}s at ${args.fps ?? 60} fps`,
-    `Capture workers: ${args.workers ?? 1}`,
+    `Length: ${Number((args.duration ?? 10).toFixed(3))}s at ${args.fps ?? 60} fps`,
+    ...(job.trim ? ['Trimmed clip'] : [`Capture workers: ${args.workers ?? 1}`]),
     `Format: ${job.output?.split('.').pop()?.toUpperCase()}`,
     ...(job.startedAt && job.finishedAt ? [`Rendered in ${formatSeconds((job.finishedAt - job.startedAt) / 1000)}`] : []),
     `Folder: ${job.output?.replace(/[/\\][^/\\]*$/, '')}`,

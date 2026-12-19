@@ -86,7 +86,8 @@ For clients that use `mcpServers`, add this entry to your MCP settings.
 
 ### Server details
 
-- **Tools** — `render_video`, `get_render`, `cancel_render`
+- **Tools** — `render_video`, `trim_video`, `get_render`, `cancel_render`
+- **Trim** — Seek to where the clip should start and choose Trim. Adjust either end with the filmstrip handles or arrow keys. Save, Copy and Share use the selected range without adding a chat message. FFmpeg saves a separate clip beside the original and reuses it until you change the selection. Cancel clears the selection. You can also call `trim_video` from chat with `jobId`, `start` and `end` in seconds (end exclusive).
 - **Parallel capture** — Set `workers` on `render_video` (default `1`). Rerenders inherit this setting.
 - **Soundtrack**: Pass `audio: "/path/to/music.mp3"` to `render_video`. The file must be local to the MCP server. Rerenders with `from` reuse the track unless you pass another one. The preview starts muted. Open the saved video to hear the track.
 - **Prompt** — `create_video` helps write HTML/CSS animations.

@@ -133,6 +133,55 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   white-space: nowrap;
 }
 
+.trim-track { position: relative; --handle-width: 16px; --trim-color: #ffce47; }
+.fullscreen .trim-track { margin: 0 12px; --handle-width: 12px; }
+.fullscreen .trim-track .timeline { margin: 0; }
+.trim-track .timeline { border-radius: 0; }
+.trim-track .timeline-unplayed { display: none; }
+.trim-mask { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.trim-window {
+  position: absolute;
+  inset-block: 0;
+  border-block: 3px solid var(--trim-color);
+  box-shadow: 0 0 0 100vw rgb(0 0 0 / 62%);
+}
+.trim-duration {
+  position: absolute;
+  top: calc(100% - 1px);
+  transform: translateX(-50%);
+  padding: 1px 8px 3px;
+  border-radius: 0 0 6px 6px;
+  background: var(--trim-color);
+  color: #493400;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.trim-handle {
+  appearance: none;
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  width: calc(100% + var(--handle-width));
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  touch-action: none;
+  --grip: linear-gradient(#493400, #493400) center / 3px 18px no-repeat var(--trim-color);
+}
+.trim-handle.start { right: 0; --corners: 6px 0 0 6px; }
+.trim-handle.end { left: 0; --corners: 0 6px 6px 0; }
+.trim-handle::-webkit-slider-thumb {
+  appearance: none; width: var(--handle-width); height: 44px; pointer-events: auto; cursor: ew-resize;
+  background: var(--grip); border-radius: var(--corners);
+}
+.trim-handle::-moz-range-thumb {
+  width: var(--handle-width); height: 44px; pointer-events: auto; cursor: ew-resize;
+  background: var(--grip); border-radius: var(--corners); border: none;
+}
+.trim-times { display: flex; justify-content: space-between; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.fullscreen .trim-times { color: white; padding: 0 12px; }
+
 .timeline {
   position: relative;
   height: 44px;
@@ -240,8 +289,8 @@ button.icon:hover, button.icon.on { color: var(--accent); }
 .title h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title button.icon:first-of-type { margin-left: 2px; }
 .manual-copy input { display: block; width: 100%; margin-top: 4px; padding: 6px; }
+.export-note { overflow-wrap: anywhere; }
 .share { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
-.share p { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .share button { gap: 8px; padding: 8px; }
 .info-anchor { position: relative; display: inline-flex; flex-shrink: 0; }
 .tooltip {

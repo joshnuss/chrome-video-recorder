@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { getUiCapability, registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { RESOLUTION_NAMES } from 'chrome-video-recorder/dist/resolutions.js';
@@ -88,6 +89,39 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
     }));
   }
 
+  const follow = (job: Job, ctx: ServerContext) => {
+    // Some hosts deliver tool input to the card only after the first result.
+    if (getUiCapability(server.server.getClientCapabilities())?.mimeTypes?.includes(RESOURCE_MIME_TYPE)) {
+      return {
+        content: [{ type: 'text' as const, text: 'The render card is active. It shows progress and plays the finished video. Do not poll or embed a second player unless asked.' }],
+        structuredContent: { id: job.id, trim: job.trim, status: 'running', phase: job.phase, framesRendered: 0, totalFrames: job.totalFrames, warnings: [] },
+      };
+    }
+    return waitWithProgress(job, INITIAL_WAIT_SECONDS, ctx);
+  };
+
+  registerAppTool(server, 'trim_video', {
+    title: 'Trim video',
+    _meta: { ui: { resourceUri: VIEW_URI } },
+    description: 'Save part of a finished video as a new file beside the original without rendering the page again. Give start and end in seconds (end exclusive). Both snap to the nearest frame. Follow a running job with get_render.',
+    inputSchema: z.object({ jobId: z.string(), start: z.number().nonnegative(), end: z.number().positive() }),
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, async ({ jobId, start, end }, ctx) => {
+    const saved = savedRender(jobId);
+    if (!saved?.job.output) return notFound(jobId);
+    const { fps } = saved.settings;
+    const startFrame = Math.round(start * fps);
+    const endFrame = Math.round(end * fps);
+    const duration = saved.job.totalFrames / fps;
+    if (end > duration || startFrame >= endFrame) {
+      return { isError: true, content: [{ type: 'text', text: `Select at least one frame between 0 and ${duration} seconds.` }] };
+    }
+    return follow(startJob({
+      ...saved.settings, duration: (endFrame - startFrame) / fps,
+      outputDir: dirname(saved.job.output), format: saved.job.output.toLowerCase().endsWith('.mp4') ? 'mp4' : 'webm',
+    }, { jobId, startFrame }), ctx);
+  });
+
   // Hosts that support MCP Apps show the view next to this call; others use the text result.
   registerAppTool(server, 'render_video', {
     title: 'Render video',
@@ -112,6 +146,9 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
     annotations: { readOnlyHint: false, openWorldHint: true },
   }, async (input, ctx) => {
     const { from, ...given } = input;
+    if (from && (getJob(from) ?? savedRender(from)?.job)?.trim) {
+      return { isError: true, content: [{ type: 'text', text: 'Use the original render to re-render the page, or trim_video to shorten this clip.' }] };
+    }
     const base = from === undefined ? undefined : getRequest(from);
     if (from !== undefined && !base) {
       if (savedRender(from)) return { isError: true, content: [{ type: 'text', text: 'The original page is no longer in memory. Retry with the original source or HTML from the conversation instead of from.' }] };
@@ -136,15 +173,7 @@ export function createServer(media?: Awaited<ReturnType<typeof startMediaServer>
       fps: given.fps ?? base?.fps ?? 60,
       workers: given.workers ?? base?.workers ?? 1,
     };
-    const job = startJob(request);
-    // Some hosts deliver tool input to the card only after the first result.
-    if (getUiCapability(server.server.getClientCapabilities())?.mimeTypes?.includes(RESOURCE_MIME_TYPE)) {
-      return {
-        content: [{ type: 'text', text: 'The render card is active. It shows progress and plays the finished video. Do not poll or embed a second player unless asked.' }],
-        structuredContent: { id: job.id, status: 'running', phase: job.phase, framesRendered: 0, totalFrames: job.totalFrames, warnings: [] },
-      };
-    }
-    return waitWithProgress(job, INITIAL_WAIT_SECONDS, ctx);
+    return follow(startJob(request), ctx);
   });
 
   server.registerTool('get_render', {

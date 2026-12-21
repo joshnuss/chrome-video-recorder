@@ -16,6 +16,7 @@ The recorder advances the main document to each output timestamp, starting at ze
 
 ## Rules that get videos wrong when skipped
 
+- **Keep motion smooth between pixels.** Animate position with `transform: translate()` instead of `top`, `left`, or margins. Set `will-change: transform` on the moving element or wrapper before motion starts. Keep fractional offsets so Chrome can move text smoothly without snapping it to whole pixels.
 - **Sequence with `animation-delay` and use `animation-fill-mode: both`.** A delayed element without `backwards` or `both` shows its final un-animated style until its delay ends, so it flashes on screen at frame 0. Without `forwards` or `both`, it snaps back when the animation ends.
 - **Fit the timeline inside `--duration`.** The last frame is sampled at `(frames - 1) / fps`, just before the duration. Finish the last movement at least half a second early and hold the final state, so the video doesn't end mid-motion.
 - **Design for exactly the video size.** The viewport is the video's width × height at 1× pixel ratio, and only the viewport is captured. Set `html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }` and lay out with `vw`/`vh` or the exact pixel size, so nothing scrolls or crops.
@@ -41,6 +42,7 @@ A 4-second title card for `--resolution 1080p --duration 4`: the title slides in
 <style>
   html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }
   body { display: grid; place-content: center; text-align: center; background: #0f172a; color: white; font-family: system-ui, sans-serif; }
+  h1, p { will-change: transform; }
   h1 { font-size: 9vw; margin: 0; animation: rise 1s ease-out both; }
   p { font-size: 3vw; color: #cbd5e1; animation: rise 1s ease-out 0.5s both; }
   @keyframes rise { from { opacity: 0; transform: translateY(4vh); } to { opacity: 1; transform: none; } }

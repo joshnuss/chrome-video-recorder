@@ -11,12 +11,22 @@ If the chrome-video-recorder MCP server's tools are connected, use them instead 
 
 When the user supplies a soundtrack, pass its local path as `audio` on `render_video` or `--audio "voice over.wav"` on the CLI. The track starts at zero. The recorder trims long tracks and pads short ones with silence to preserve the video length. It never captures page audio. Rerenders with `from` reuse the track unless you supply another. The preview starts muted, so open the saved file to check sound.
 
+## Choose the render size
+
+Default to **320p** for drafts and final renders. Honor explicit dimensions or resolutions, and use a higher resolution only when the user asks for it. A platform or aspect ratio alone sets the shape, not the resolution.
+
+For 320p, set the short side to 320 pixels and scale the other side to the requested aspect ratio, rounding to the nearest even pixel. Use 568×320 for 16:9 (default), 320×568 for 9:16, 320×400 for 4:5, or 320×320 for square.
+
+Always pass the size. Neither tool has a `320p` preset. Use `--width 568 --height 320` on the CLI or `{"width":568,"height":320}` on MCP `render_video`. For an explicit preset that matches the requested shape, pass `--resolution` or MCP `resolution` instead of dimensions. For example, use `720p` for landscape 720p but 720×1280 for portrait 720p.
+
+Supported presets: `360p`, `480p`, `720p`, `1080p`, `1440p`, `4k`, `5k`, `8k`, `instagram` (1080×1080), `instagram-portrait` (1080×1350), `instagram-story`, `tiktok`, `youtube-shorts` (all 1080×1920), and `youtube` (1920×1080).
+
 ## Run it
 
 Run the published CLI with `npx`, so nothing needs installing first:
 
 ```sh
-npx -y chrome-video-recorder <URL or HTML file> --resolution 1080p --duration 10 --fps 60 -o <folder or file.mp4> --json-progress
+npx -y chrome-video-recorder <URL or HTML file> --width 568 --height 320 --duration 10 --fps 60 -o <folder or file.mp4> --json-progress
 ```
 
 - The source is an `http(s)://` URL or a path to an HTML file. A local dev server such as `http://localhost:5173` must already be running.
@@ -24,7 +34,6 @@ npx -y chrome-video-recorder <URL or HTML file> --resolution 1080p --duration 10
 - Format: use `.mp4` (H.264) when the user wants to share, upload to social media, or play in QuickTime or on a phone; it needs an even width and height, which every preset has. WebM (VP9, sharper color) is the default. With a folder, pick the format with `--format mp4`.
 - If the named file already exists, the CLI stops before rendering. Pass `--overwrite` only when the user wants it replaced; otherwise choose a new name.
 - Stdout holds only the finished video's path. Read it from there and give the user that path.
-- Size: pass `--resolution <preset>` or `--width` and `--height`, never both. Presets: `360p`, `480p`, `720p`, `1080p`, `1440p`, `4k`, `5k`, `8k`, `instagram` (1080×1080), `instagram-portrait` (1080×1350), `instagram-story`, `tiktok`, `youtube-shorts` (all 1080×1920), and `youtube` (1920×1080). Default: 1280×720.
 - `--duration` is the video's length in seconds, not how long rendering takes. `--fps` defaults to 120, which doubles the work compared with 60; use 60 unless the user asks for more, and 30 for a quick draft.
 - `--workers 4` (MCP `workers: 4`) captures screenshots across four isolated Chrome instances. Each instance loads the source and runs the full timeline. Keep the default of 1 for live data, unseeded randomness or pages with side effects.
 

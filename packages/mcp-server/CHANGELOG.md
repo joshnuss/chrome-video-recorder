@@ -1,5 +1,13 @@
 # @chrome-video-recorder/mcp
 
+## 0.4.1
+
+### Patch Changes
+
+- 5993a90: Show sharing destinations in a keyboard-accessible menu above Share so the video card stays the same height.
+- d2e2a7c: Paste copied videos and trimmed selections into Nemo on Linux Mint. On X11, Copy can now use GTK 3 without requiring `xclip`.
+- f73b8dd: Keep soundtracks in video previews and add a speaker button to unmute or mute playback.
+
 ## 0.4.0
 
 ### Minor Changes

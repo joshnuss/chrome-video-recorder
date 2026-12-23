@@ -229,6 +229,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [videoDuration, setVideoDuration] = useState<number>();
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
+  const [volumePercent, setVolumePercent] = useState(100);
   const muteLabel = muted ? 'Unmute' : 'Mute';
   const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
@@ -424,6 +425,10 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
     if (videoRef.current) videoRef.current.playbackRate = speed;
   }, [video, speed]);
 
+  useLayoutEffect(() => {
+    if (videoRef.current) videoRef.current.volume = volumePercent / 100;
+  }, [video, volumePercent]);
+
   useEffect(() => {
     if (!playing || !frames) return;
     let last = performance.now();
@@ -559,9 +564,18 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         {(hasTimeline || fullscreen) && (
           <div className="player-controls small">
             {hasTimeline && !useFrames && video && preview?.hasAudio !== false && (
-              <button type="button" aria-label={muteLabel} title={muteLabel} onClick={() => setMuted(!muted)}>
-                <Icon icon={muted ? volumeX : volume} />
-              </button>
+              <div className="player-volume">
+                <button type="button" aria-label={muteLabel} title={muteLabel} onClick={() => setMuted(!muted)}>
+                  <Icon icon={muted ? volumeX : volume} />
+                </button>
+                <input type="range" aria-label="Volume" min={0} max={100} value={muted ? 0 : volumePercent}
+                  aria-valuetext={`${muted ? 0 : volumePercent}%`}
+                  onChange={event => {
+                    const level = event.currentTarget.valueAsNumber;
+                    setMuted(level === 0);
+                    if (level > 0) setVolumePercent(level);
+                  }} />
+              </div>
             )}
             {hasTimeline && playable && (
               <select aria-label="Playback speed" title="Playback speed" value={speed} onChange={event => setSpeed(Number(event.target.value))}>

@@ -92,13 +92,16 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   position: absolute;
   right: 8px;
   bottom: 8px;
+  max-width: calc(100% - 16px);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
   pointer-events: none;
   z-index: 2;
 }
-.player-controls select, .player-controls button, .player-time {
+.player-controls select, .player-controls button, .player-volume, .player-time {
   padding: 5px 7px;
   border-radius: 5px;
   background: rgb(0 0 0 / 0.62);
@@ -114,6 +117,20 @@ button.player-play:hover:not(:disabled) { background: rgb(0 0 0 / 0.78); border-
   color-scheme: dark;
 }
 .player-controls select:hover, .player-controls button:hover { background: rgb(0 0 0 / 0.85); }
+.player-volume { display: flex; align-items: center; padding: 0 7px 0 0; pointer-events: auto; }
+.player-volume button { background: transparent; backdrop-filter: none; }
+.player-volume input {
+  width: clamp(52px, 16vw, 88px);
+  height: 26px;
+  margin: 0;
+  accent-color: white;
+  color-scheme: dark;
+  cursor: pointer;
+}
+@media (max-width: 360px) {
+  .player-controls select, .player-controls button, .player-time { padding-inline: 4px; }
+  .player-time { font-size: 11px; }
+}
 @supports (appearance: base-select) {
   .player-controls select, .player-controls select::picker(select) { appearance: base-select; }
   .player-controls select::picker(select) {

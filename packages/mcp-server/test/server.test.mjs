@@ -211,7 +211,12 @@ test('trim_video cuts non-keyframes into a separate playable file and keeps audi
     const audio = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', clip.output, '-map', '0:a', '-ar', '8000', '-ac', '1', '-f', 's16le', '-']);
     assert.ok(Math.abs(audio.length / 16000 - 2 / 3) < 0.05);
     assert.deepEqual(readFileSync(file), original);
-    assert.equal((await client.callTool({ name: 'get_preview', arguments: { jobId: clip.id } })).structuredContent.thumbnails.length, 10);
+    const preview = (await client.callTool({ name: 'get_preview', arguments: { jobId: clip.id } })).structuredContent;
+    assert.equal(preview.thumbnails.length, 10);
+    assert.equal(preview.hasAudio, true);
+    const samples = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', '-map', '0:a', '-f', 's16le', '-'],
+      { input: Buffer.from(preview.video.split(',')[1], 'base64') });
+    assert.ok(samples.some(byte => byte !== 0));
     const pending = await card.callTool({ name: 'trim_video', arguments: { jobId, start: 0, end: 1 / 3 } });
     assert.equal(pending.structuredContent.status, 'running');
     const first = await card.callTool({ name: 'get_render', arguments: { jobId: pending.structuredContent.id, waitSeconds: 5 } });
@@ -300,6 +305,7 @@ test('createPreview returns a poster, a preview video, and filmstrip thumbnails 
       '-vsync', '0', '-q:v', '6', exactLast,
     ]);
     const preview = await createPreview(file, 2);
+    assert.equal(preview.hasAudio, false);
     assert.match(preview.poster, /^data:image\/jpeg;base64,/);
     assert.match(preview.video, /^data:video\/mp4;base64,/);
     assert.equal(preview.thumbnails?.length, 10);

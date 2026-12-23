@@ -10,6 +10,8 @@ import playIcon from '@iconify-icons/lucide/play';
 import rotateCcw from '@iconify-icons/lucide/rotate-ccw';
 import scissors from '@iconify-icons/lucide/scissors';
 import share from '@iconify-icons/lucide/share-2';
+import volume from '@iconify-icons/lucide/volume-2';
+import volumeX from '@iconify-icons/lucide/volume-x';
 import dropbox from '@iconify-icons/simple-icons/dropbox';
 import googleDrive from '@iconify-icons/simple-icons/googledrive';
 import instagram from '@iconify-icons/simple-icons/instagram';
@@ -213,7 +215,7 @@ function Progress({ app, args, job }: { app: App; args: RenderArgs; job?: Job })
 }
 
 function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; job: Job; args: RenderArgs; note?: string; onEdit?: () => void }) {
-  const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; thumbnails?: string[]; frames?: string[] }>();
+  const [preview, setPreview] = useState<{ poster?: string; localVideo?: string; video?: string; hasAudio?: boolean; thumbnails?: string[]; frames?: string[] }>();
   const video = preview?.localVideo ?? preview?.video;
   const [useFrames, setUseFrames] = useState(false);
   const [playerNote, setNote] = useState<string>();
@@ -226,6 +228,8 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState<number>();
   const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const muteLabel = muted ? 'Unmute' : 'Mute';
   const [speed, setSpeed] = useState(1);
   const [scrubbed, setScrubbed] = useState(false);
   const [trim, setTrim] = useState<{ start: number; end: number; clip?: Job }>();
@@ -536,7 +540,7 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
               controls={!hasTimeline}
               onError={playbackFailed}
               loop
-              muted
+              muted={muted}
               playsInline
               onClick={hasTimeline ? togglePlay : undefined}
             />
@@ -554,6 +558,11 @@ function Completed({ app, job, args, note: rerenderNote, onEdit }: { app: App; j
         )}
         {(hasTimeline || fullscreen) && (
           <div className="player-controls small">
+            {hasTimeline && !useFrames && video && preview?.hasAudio !== false && (
+              <button type="button" aria-label={muteLabel} title={muteLabel} onClick={() => setMuted(!muted)}>
+                <Icon icon={muted ? volumeX : volume} />
+              </button>
+            )}
             {hasTimeline && playable && (
               <select aria-label="Playback speed" title="Playback speed" value={speed} onChange={event => setSpeed(Number(event.target.value))}>
                 {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => (

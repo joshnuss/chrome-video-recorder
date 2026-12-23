@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 
 // Preview bytes travel through the MCP bridge, so keep each response small.
 const MAX_PREVIEW_BYTES = 4_000_000;
+const AUDIO_BITRATE = 64_000;
 const MAX_BITRATE = 1_500_000;
 const MIN_BITRATE = 150_000;
 const SCALE = "scale='min(854,iw)':'min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
@@ -16,6 +17,7 @@ const THUMBNAIL_SCALE = "scale='min(192,iw)':'min(108,ih)':force_original_aspect
 export interface Preview {
   poster?: string;
   video?: string;
+  hasAudio?: boolean;
   /** Evenly spaced frames across the video as JPEG data URLs, for the timeline scrubber. */
   thumbnails?: string[];
 }
@@ -83,9 +85,13 @@ export async function createPreview(file: string, duration: number): Promise<Pre
       preview.thumbnails = await Promise.all(thumbs.map(name => dataUrl(join(dir, name), 'image/jpeg')));
     }
 
-    const bitrate = Math.min(MAX_BITRATE, Math.floor((MAX_PREVIEW_BYTES * 8 * 0.85) / duration));
+    // Some installations only have ffmpeg. Keep optional audio in that case too.
+    preview.hasAudio = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0', file])
+      .then(({ stdout }) => Boolean(stdout.trim()), () => undefined);
+    const audioBitrate = preview.hasAudio === false ? 0 : AUDIO_BITRATE;
+    const bitrate = Math.min(MAX_BITRATE, Math.floor((MAX_PREVIEW_BYTES * 8 * 0.85) / duration) - audioBitrate);
     if (bitrate >= MIN_BITRATE) {
-      const args = ['-i', file, '-an', '-vf', SCALE, '-b:v', String(bitrate)];
+      const args = ['-i', file, '-vf', SCALE, '-b:v', String(bitrate), '-b:a', String(AUDIO_BITRATE)];
       let video = join(dir, 'preview.mp4');
       try {
         await ffmpeg([...args, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart', video]);

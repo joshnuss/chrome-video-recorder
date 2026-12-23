@@ -26,14 +26,14 @@ The recorder advances the main document to each output timestamp, starting at ze
 
 ## Workflow
 
-1. Agree on the size (a preset such as `1080p` or `instagram-story`) and duration first, because both shape the layout and the timeline.
+1. Choose the viewport and duration before laying out the page. Honor explicit sizes and use higher resolutions only on request. Otherwise use 320p: keep the short side at 320 pixels and scale the other to the requested aspect ratio, rounding to the nearest even pixel (default 568×320).
 2. Write the page, then open it in a browser if you can and check that it plays as intended in real time.
-3. Render a draft with the `render-video` skill at `--fps 30 --keep-frames`. Open the frames near the start, middle, and end (`frame-00000000.png` and so on, in the folder the CLI logs) and check that nothing flashes, crops, or ends mid-motion.
-4. Render the final video at the size, duration, and frame rate the user wants.
+3. Render a draft with the `render-video` skill. Pass the viewport as `width` and `height` on MCP `render_video` with `fps: 30`, or `--width` and `--height` on the CLI with `--fps 30 --keep-frames`. Check the start, middle, and end for flashes, cropping, or unfinished motion. The CLI logs the folder containing `frame-00000000.png` and subsequent frames.
+4. Keep the chosen viewport for the final render unless the user requests a different size. Use the requested duration and frame rate.
 
 ## Example
 
-A 4-second title card for `--resolution 1080p --duration 4`: the title slides in, the subtitle follows half a second later, and both hold until the end.
+A 4-second title card for `--width 568 --height 320 --duration 4`: the title slides in, the subtitle follows half a second later, and both hold until the end.
 
 ```html
 <!doctype html>

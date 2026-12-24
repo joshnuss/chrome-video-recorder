@@ -4,17 +4,19 @@ Render web pages and CSS/JS animations to video using the [CLI](#cli), [MCP serv
 
 ## Benefits
 
-- Full control of quality and frame rate. From 240p to 8K.
-- No FOUCs. Waits for CSS, fonts and images to load.
-- Avoids lags. Prevents CPU slowdowns from causing laggy videos.
-- Faster render times. Splits render across multiple workers.
+- Fast drafts. High production quality. Full control of resolution and frame rate. From 240p to 8K.
+- No weird rendering effects. Waits for CSS, fonts and images to load.
+- Prevents lag in videos. Blocks CPU slowdowns from causing laggy videos.
+- Faster renders for high quality videos. Splits render across multiple workers.
 - Supports CSS animations & transitions, JS-based animationsm and 3D animations.
+- Can be used to make overlay animations. Just render with a green or transparent background.
 
 ## Playwright Comparison
 
 This CLI produces more predictable frames and timing than Playwright’s real-time video recording.
 
 It seeks animations to exact timestamps and captures every frame, so a 10-second video at 120 FPS contains 1,200 frames—even if rendering takes longer on a slower machine.
+It also distributes work across multiple workers, so it's much faster at rendering.
 
 ## Setup
 

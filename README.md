@@ -4,12 +4,14 @@ Render web pages and CSS/JS animations to video using the [CLI](#cli), [MCP serv
 
 ## Benefits
 
-- Fast drafts. High production quality. Full control of resolution and frame rate. From 240p to 8K.
-- No weird rendering effects. Waits for CSS, fonts and images to load.
-- Prevents lag in videos. Blocks CPU slowdowns from causing laggy videos.
-- Faster renders for high quality videos. Splits render across multiple workers.
-- Supports CSS animations & transitions, JS-based animationsm and 3D animations.
-- Can be used to make overlay animations. Just render with a green or transparent background.
+- **Fast drafts**. Scale resolution and frame rate down during editing.
+- **Ultra crisp rendering**. Scale resolution and frame rate up for production render.
+- **Responsive video**. Can target multiple screen layouts with the same content. (eg. YouTube landscape and Instagram portrait) 
+- **Prevents lag**. Blocks CPU slowdowns from causing laggy videos.
+- **Concurrent rendering**. Splits render across multiple workers for faster render times.
+- **HTML/CSS**. Supports CSS animations & transitions, JS-based animations and 3D animations.
+- **Useful for overlays**. Just render with a green or transparent background.
+- **No weird rendering effects**. Waits for CSS, fonts and images to load before rendering.
 
 ## Playwright Comparison
 

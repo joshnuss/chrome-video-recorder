@@ -1,5 +1,11 @@
 # @chrome-video-recorder/mcp
 
+## 0.4.2
+
+### Patch Changes
+
+- fe87f79: Adjust preview volume with a slider next to the speaker button. Unmuting restores the last audible level.
+
 ## 0.4.1
 
 ### Patch Changes
